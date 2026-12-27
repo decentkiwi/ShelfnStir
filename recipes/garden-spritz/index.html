@@ -42,6 +42,8 @@
 
       <article class="recipe-detail">
         <div class="dialog-body">
+          <div class="recipe-top">
+          <div>
           <p class="eyebrow">Zero Proof</p>
           <h1>Garden Spritz</h1>
           <p id="dialog-summary">Cucumber, mint, lime, honey, and sparkling water for a dry, aromatic refresher.</p>
@@ -67,23 +69,20 @@
               <button type="button" data-unit="ml">ml</button>
             </div>
           </div>
+          <h3>Ingredients</h3>
+          <ul id="dialog-ingredients">
+            <li>3 cucumber slices</li>
+            <li>6 mint leaves</li>
+            <li>3/4 oz lime juice</li>
+            <li>1/2 oz honey syrup</li>
+            <li>Sparkling water</li>
+          </ul>
+          <p class="ingredient-links"><span>Browse by ingredient</span> <a href="../../ingredients/cucumber/">cucumber</a> <a href="../../ingredients/honey-syrup/">honey syrup</a> <a href="../../ingredients/lime-juice/">lime juice</a> <a href="../../ingredients/mint/">mint</a> <a href="../../ingredients/sparkling-water/">sparkling water</a></p>
+          </div>
+          <section class="bar3d" id="make" data-bar3d aria-label="Make a Garden Spritz in 3D"></section>
+          </div>
 
           <div class="dialog-columns">
-            <div>
-              <h3>Ingredients</h3>
-              <ul id="dialog-ingredients">
-                <li>3 cucumber slices</li>
-                <li>6 mint leaves</li>
-                <li>3/4 oz lime juice</li>
-                <li>1/2 oz honey syrup</li>
-                <li>Sparkling water</li>
-              </ul>
-              <div id="dialog-substitutions" class="substitution-box">
-                <h4>Smart swaps</h4><p><strong>honey syrup:</strong> Use simple syrup for a cleaner drink or agave syrup for a softer roundness.</p><p><strong>lime juice:</strong> Use lemon only in flexible sours. Keep lime for Margaritas, Daiquiris, Mojitos, and tiki drinks.</p><p><strong>sparkling water:</strong> Soda water works as a direct swap.</p>
-              </div>
-              
-              <p class="ingredient-links"><span>Browse by ingredient</span> <a href="../../ingredients/cucumber/">cucumber</a> <a href="../../ingredients/honey-syrup/">honey syrup</a> <a href="../../ingredients/lime-juice/">lime juice</a> <a href="../../ingredients/mint/">mint</a> <a href="../../ingredients/sparkling-water/">sparkling water</a></p>
-            </div>
             <div>
               <h3>Method</h3>
               <ol id="dialog-method">
@@ -91,6 +90,12 @@
                 <li>Add ice and sparkling water.</li>
                 <li>Lift with a spoon and garnish with mint.</li>
               </ol>
+              <div id="dialog-substitutions" class="substitution-box">
+                <h4>Smart swaps</h4><p><strong>honey syrup:</strong> Use simple syrup for a cleaner drink or agave syrup for a softer roundness.</p><p><strong>lime juice:</strong> Use lemon only in flexible sours. Keep lime for Margaritas, Daiquiris, Mojitos, and tiki drinks.</p><p><strong>sparkling water:</strong> Soda water works as a direct swap.</p>
+              </div>
+              
+            </div>
+            <div>
               <aside class="glass-note" aria-label="Recommended glass">
                 <svg class="glass-icon" viewBox="0 0 64 64" width="56" height="56" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 6h32c0 18-6 30-16 30S16 24 16 6Z"/><path d="M32 36v16M21 54h22"/><path d="M24 14h8v8h-8Z"/></svg>
                 <div>
@@ -246,5 +251,7 @@
     <script src="../../data/glassware.js?v=20261227"></script>
     <script src="../../data/recipe-helpers.js?v=20261227"></script>
     <script src="../../script.js?v=20261227"></script>
+    <script src="../../data/drink-plans.js?v=20261227"></script>
+    <script type="module" src="../../assets/bar.js?v=20261227"></script>
   </body>
 </html>

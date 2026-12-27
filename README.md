@@ -44,6 +44,8 @@ Postgres (Neon)  ──►  build.js  ──►  static HTML pages + data files 
 | `theme.js` | Sets the light or dark theme before the page paints |
 | `data/recipe-helpers.js` | Shared pure logic: matcher, search, filters, derived tags |
 | `data/pantry-config.js` | Hand-written matcher configuration: presets, equivalents, cost tiers |
+| `data/drink-plans.js`, `bar/` | The 3D bar: recipe steps, and the three.js scene |
+| `assets/bar.js` | Bundled 3D bar (do not edit) |
 | `data/glassware.js` | Glass descriptions and the per-recipe glass seed |
 | `data/recipes-data.js` | Generated from Postgres (do not edit) |
 | `db/` | Schema, migration, build-time queries, recipe notes seed |
@@ -92,6 +94,16 @@ npx wrangler dev
 
 Current versions of Wrangler need Node.js 20 or newer.
 
+## The 3D bar
+
+Every recipe page has a 3D bar where you can make the drink: tap to pour the exact amount, or hold to free-pour and be scored on balance. Ingredient pages have a 3D bottle or fruit to spin, pour, or slice.
+
+- `data/drink-plans.js` turns a recipe into steps and says what each ingredient looks like. It has no graphics code, so it is fully unit tested.
+- `bar/` holds the [three.js](https://threejs.org) scene. Every model is built in code, so there are no 3D files or images to download. Glasses use real dimensions, and liquid levels come from the actual volume poured.
+- `npm run build:bar` bundles it into `assets/bar.js`. Run it after changing anything in `bar/`.
+
+If a browser has no WebGL, the 3D panel removes itself and the written recipe is unaffected.
+
 ## Tests
 
 `npm test` runs Node's built-in test runner, and GitHub Actions runs it on every push to `main` and on pull requests. The suite covers:
@@ -125,7 +137,7 @@ There is no admin page on purpose: only someone with the database connection str
 
 ## Adding or editing a recipe
 
-Recipe content lives in Postgres, so add or change the recipe there with SQL. Give it a glass in `data/glassware.js` and notes in `db/recipe-notes.js`, then:
+Recipe content lives in Postgres, so add or change the recipe there with SQL. Give it a glass in `data/glassware.js` notes in `db/recipe-notes.js`, and a technique in `data/drink-plans.js` for the 3D bar, then:
 
 ```bash
 npm run build     # pull the new recipe into data/recipes-data.js
@@ -136,7 +148,7 @@ npm test
 
 `npm run migrate` re-seeds recipes from `data/recipes-data.js`, so always run `npm run build` first after editing the database directly. Otherwise the migration writes the old values back.
 
-The tests fail if a recipe is missing a glass, missing notes, or requires an ingredient nobody can select.
+The tests fail if a recipe is missing a glass, notes, or a 3D plan, or requires an ingredient nobody can select.
 
 ## Please drink responsibly
 

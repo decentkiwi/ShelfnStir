@@ -11,6 +11,7 @@ const { fetchRecipeBlueprints, fetchIngredientGroups, fetchRatingSummaries } = r
 const { buildRecipes, escapeHtml } = require("./data/recipe-helpers.js");
 const { glassTypes, glassByKey } = require("./data/glassware.js");
 const pantryConfig = require("./data/pantry-config.js");
+const { planFor, lookOf } = require("./data/drink-plans.js");
 
 loadEnvLocal();
 
@@ -163,6 +164,11 @@ function recipeNotesHtml(recipe) {
               </ul>
             </div>` : ""}
           </div>`;
+}
+
+function bar3dScripts() {
+  return `<script src="../../data/drink-plans.js?v=${VERSION}"></script>
+    <script type="module" src="../../assets/bar.js?v=${VERSION}"></script>`;
 }
 
 function glassIconSvg(glass) {
@@ -385,6 +391,8 @@ function recipePageHtml(recipe) {
 
       <article class="recipe-detail">
         <div class="dialog-body">
+          <div class="recipe-top">
+          <div>
           <p class="eyebrow">${escapeHtml(recipe.type)}</p>
           <h1>${escapeHtml(recipe.name)}</h1>
           <p id="dialog-summary">${escapeHtml(recipe.summary)}</p>
@@ -410,13 +418,21 @@ function recipePageHtml(recipe) {
               <button type="button" data-unit="ml">ml</button>
             </div>
           </div>
+          <h3>Ingredients</h3>
+          <ul id="dialog-ingredients">
+            ${recipe.ingredients.map((ingredient) => `<li>${escapeHtml(ingredient)}</li>`).join("\n            ")}
+          </ul>
+          ${ingredientLinksHtml(recipe)}
+          </div>
+          ${planFor(recipe) ? `<section class="bar3d" id="make" data-bar3d aria-label="Make a ${escapeHtml(recipe.name)} in 3D"></section>` : ""}
+          </div>
 
           <div class="dialog-columns">
             <div>
-              <h3>Ingredients</h3>
-              <ul id="dialog-ingredients">
-                ${recipe.ingredients.map((ingredient) => `<li>${escapeHtml(ingredient)}</li>`).join("\n                ")}
-              </ul>
+              <h3>Method</h3>
+              <ol id="dialog-method">
+                ${recipe.method.map((step) => `<li>${measureSpans(escapeHtml(step))}</li>`).join("\n                ")}
+              </ol>
               ${
                 recipe.substitutions.length
                   ? `<div id="dialog-substitutions" class="substitution-box">
@@ -427,13 +443,8 @@ function recipePageHtml(recipe) {
                   : ""
               }
               ${eggNoteHtml(recipe)}
-              ${ingredientLinksHtml(recipe)}
             </div>
             <div>
-              <h3>Method</h3>
-              <ol id="dialog-method">
-                ${recipe.method.map((step) => `<li>${measureSpans(escapeHtml(step))}</li>`).join("\n                ")}
-              </ol>
               ${glassNoteHtml(recipe)}
             </div>
           </div>
@@ -482,6 +493,7 @@ function recipePageHtml(recipe) {
     <script src="../../data/glassware.js?v=${VERSION}"></script>
     <script src="../../data/recipe-helpers.js?v=${VERSION}"></script>
     <script src="../../script.js?v=${VERSION}"></script>
+    ${planFor(recipe) ? bar3dScripts() : ""}
   </body>
 </html>
 `;
@@ -512,7 +524,7 @@ function listWithAnd(items) {
 
 // Shared shell for the generated ingredient pages. `prefix` is the path back
 // to the site root.
-function sitePageHtml({ title, description, canonical, prefix, main }) {
+function sitePageHtml({ title, description, canonical, prefix, main, scripts = "" }) {
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -564,6 +576,7 @@ ${main}
         <a href="${prefix}responsible-drinking.html">Responsible drinking</a>
       </nav>
     </footer>
+    ${scripts}
   </body>
 </html>
 `;
@@ -602,6 +615,8 @@ function ingredientPageHtml(ingredient, group) {
       </nav>
 
       <section class="recipes-section ingredient-page" aria-labelledby="ingredient-title">
+        <div class="recipe-top">
+        <div>
         <p class="eyebrow">${escapeHtml(group.title)}</p>
         <h1 id="ingredient-title">Cocktails with ${escapeHtml(name)}</h1>
         <p class="ingredient-intro">${escapeHtml(intro)}</p>
@@ -612,6 +627,9 @@ function ingredientPageHtml(ingredient, group) {
                 .join(" ")}</p>`
             : ""
         }
+        </div>
+        ${lookOf(ingredient) ? `<section class="bar3d" data-bar3d="${escapeHtml(ingredient)}" aria-label="${escapeHtml(name)} in 3D"></section>` : ""}
+        </div>
         <div class="recipe-grid">
           ${drinks.map((recipe) => recipeCardHtml(recipe, "../../recipes/")).join("\n          ")}
         </div>
@@ -624,6 +642,7 @@ function ingredientPageHtml(ingredient, group) {
     canonical: `${BASE_URL}ingredients/${slug}/`,
     prefix: "../../",
     main,
+    scripts: lookOf(ingredient) ? bar3dScripts() : "",
   });
 }
 

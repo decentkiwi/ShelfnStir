@@ -222,7 +222,7 @@ h3 {
 }
 
 .hero-button {
-  color: var(--ink);
+  color: #1f1b17;
   background: #f1c56e;
 }
 
@@ -2463,4 +2463,179 @@ li {
 .comment p.comment-status {
   color: var(--good-text);
   font-weight: 700;
+}
+
+/* The 3D bar on recipe and ingredient pages. It keeps its own dark backdrop
+   in both themes so glass and liquid colours read the same. */
+.recipe-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: clamp(20px, 4vw, 52px);
+  align-items: start;
+  margin-bottom: 34px;
+}
+
+.bar3d {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  height: clamp(480px, 68vh, 640px);
+  overflow: hidden;
+  color: #fff7ea;
+  background: radial-gradient(ellipse at 50% 38%, #2f6d6f 0%, #1b4549 46%, #0f2a2e 100%);
+  border-radius: 14px;
+  scroll-margin-top: 90px;
+}
+
+/* Without scripts there is nothing to show. */
+:root:not([data-theme]) .bar3d {
+  display: none;
+}
+
+.bar3d-stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.bar3d-stage:active {
+  cursor: grabbing;
+}
+
+.bar3d-stage canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  touch-action: pan-y;
+}
+
+/* While shaking or stirring, vertical drags belong to the drink. */
+.bar3d-stage.is-grabby canvas {
+  touch-action: none;
+}
+
+.bar3d-sound {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-height: 34px;
+  padding: 0 12px;
+  color: #fff7ea;
+  background: rgba(9, 28, 31, 0.6);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.bar3d-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px 18px 18px;
+  background: rgba(9, 28, 31, 0.72);
+}
+
+.bar3d-panel p {
+  margin: 0;
+}
+
+.bar3d-status {
+  font-weight: 700;
+}
+
+.bar3d-hint {
+  min-height: 2.7em;
+  color: #c6dcda;
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.bar3d-hint:empty,
+.bar3d-progress:empty {
+  display: none;
+}
+
+.bar3d-progress {
+  display: flex;
+  gap: 4px;
+}
+
+.bar3d-progress span {
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 247, 234, 0.2);
+  border-radius: 2px;
+}
+
+.bar3d-progress .done {
+  background: #ffd27a;
+}
+
+.bar3d-progress .now {
+  background: #fff7ea;
+}
+
+.bar3d-actions {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.bar3d-main {
+  flex: 1;
+  min-height: 52px;
+  padding: 6px 18px;
+  color: #2a1505;
+  background: #ffd27a;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 1.02rem;
+  font-weight: 800;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.bar3d-main:hover {
+  background: #ffdc96;
+}
+
+.bar3d-main:active {
+  transform: scale(0.985);
+}
+
+.bar3d-main:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.bar3d-skip {
+  padding: 8px 0;
+  color: #fff7ea;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.bar3d button:focus-visible {
+  outline: 3px solid #fff7ea;
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .recipe-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bar3d {
+    height: min(560px, 82vh);
+  }
 }
