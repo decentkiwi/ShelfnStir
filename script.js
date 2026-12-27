@@ -1,13 +1,11 @@
 const scriptUrl = document.currentScript ? document.currentScript.src : location.href;
 const { recipeBlueprints, ingredientGroups } = window.ShelfStirData;
-const { presets, ingredientEquivalents, easyGrabIngredients: easyGrabList, pantryStaples: pantryStaplesList, specialtyIngredients: specialtyList } = window.ShelfStirPantryConfig;
-const { escapeHtml, scaleIngredient, buildRecipes } = window.ShelfStirHelpers;
+const { presets } = window.ShelfStirPantryConfig;
+const pantryConfig = window.ShelfStirPantryConfig;
+const { escapeHtml, fold, formatIngredient, convertToMl, defaultUnit, buildRecipes, recipeMatchesQuery, recipeMatchesFilter, pantryMatches: rankPantryMatches, bestNextBuys } = window.ShelfStirHelpers;
 const { glassByKey } = window.ShelfStirGlassware;
 
 const recipes = buildRecipes(recipeBlueprints);
-const easyGrabIngredients = new Set(easyGrabList);
-const pantryStaples = new Set(pantryStaplesList);
-const specialtyIngredients = new Set(specialtyList);
 
 const storageKey = "shelf-and-stir-ingredients";
 const favoriteKey = "shelf-and-stir-favorites";
@@ -20,24 +18,24 @@ const clearSearch = document.querySelector("#clear-search");
 const filters = [...document.querySelectorAll(".filter")];
 const ingredientPicker = document.querySelector("#ingredient-picker");
 const selectedCount = document.querySelector("#selected-count");
-const matchCount = document.querySelector("#match-count");
+const ingredientSearch = document.querySelector("#ingredient-search");
+const shoppingPanel = document.querySelector("#shopping-panel");
 const matchResults = document.querySelector("#match-results");
 const matchTabs = [...document.querySelectorAll(".match-tab")];
-const shelfSteps = [...document.querySelectorAll(".shelf-step")];
 const presetButtons = [...document.querySelectorAll("[data-preset]")];
 const clearPantry = document.querySelector("#clear-pantry");
-const resetShelfButton = document.querySelector("#reset-shelf");
 const shoppingInsights = document.querySelector("#shopping-insights");
-const startSpiritButtons = [...document.querySelectorAll("[data-start-spirit]")];
 const collectionButtons = [...document.querySelectorAll("[data-collection-filter]")];
 const dialogFavorite = document.querySelector("#dialog-favorite");
 const batchButtons = [...document.querySelectorAll("[data-batch]")];
+const unitButtons = [...document.querySelectorAll("[data-unit]")];
+const unitKey = "shelf-and-stir-unit";
 
 let activeFilter = "all";
 let activeMatchTab = "ready";
-let activeIngredientStep = "all";
 let currentRecipeId = document.body.dataset.recipeId || "";
 let currentBatchSize = 1;
+let currentUnit = "oz";
 const selectedIngredients = new Set();
 const favoriteRecipes = new Set();
 const recentRecipes = [];
@@ -168,39 +166,13 @@ function toggleFavorite(id) {
   updateDialogFavorite();
 }
 
-function expandedIngredients() {
-  const expanded = new Set(selectedIngredients);
-  selectedIngredients.forEach((ingredient) => {
-    (ingredientEquivalents[ingredient] || []).forEach((equivalent) => expanded.add(equivalent));
-  });
-  return expanded;
-}
-
 function glassName(recipe) {
   return recipe.glass && glassByKey[recipe.glass] ? glassByKey[recipe.glass].name : "";
 }
 
-// "pina colada" should find "Piña Colada": compare without accents or case.
-function fold(text) {
-  return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-}
-
-function recipeMatches(recipe, query) {
-  const haystack = [recipe.name, recipe.type, recipe.summary, glassName(recipe), ...recipe.tags, ...recipe.flavorTags, ...recipe.effortTags, ...recipe.ingredients, ...recipe.required]
-    .join(" ");
-  return fold(haystack).includes(fold(query.trim()));
-}
-
 function visibleRecipes() {
-  return recipes.filter((recipe) => {
-    const matchesFilter =
-      activeFilter === "all" ||
-      recipe.tags.includes(activeFilter) ||
-      recipe.flavorTags.includes(activeFilter) ||
-      recipe.effortTags.includes(activeFilter) ||
-      (activeFilter === "favorites" && favoriteRecipes.has(recipe.id));
-    return matchesFilter && recipeMatches(recipe, search ? search.value : "");
-  });
+  const query = search ? search.value : "";
+  return recipes.filter((recipe) => recipeMatchesFilter(recipe, activeFilter, favoriteRecipes) && recipeMatchesQuery(recipe, query, glassName(recipe)));
 }
 
 function renderRecipes() {
@@ -274,56 +246,34 @@ function formatDisplayTag(tag) {
   return labels[tag] || tag.charAt(0).toUpperCase() + tag.slice(1);
 }
 
-function recipeMatch(recipe) {
-  const availableIngredients = expandedIngredients();
-  const missing = recipe.required.filter((ingredient) => !availableIngredients.has(ingredient));
-  const shoppingPain = missing.reduce((total, ingredient) => total + ingredientCost(ingredient), 0);
-  return {
-    ...recipe,
-    missing,
-    shoppingPain,
-    score: recipe.required.length ? (recipe.required.length - missing.length) / recipe.required.length : 0,
-  };
-}
-
 function pantryMatches() {
-  return recipes
-    .map(recipeMatch)
-    .filter((recipe) => recipe.missing.length <= 2)
-    .sort((a, b) => a.missing.length - b.missing.length || a.shoppingPain - b.shoppingPain || b.score - a.score || a.name.localeCompare(b.name));
+  return rankPantryMatches(recipes, selectedIngredients, pantryConfig);
 }
 
-function ingredientCost(ingredient) {
-  if (specialtyIngredients.has(ingredient)) return 4;
-  if (pantryStaples.has(ingredient)) return 2;
-  if (easyGrabIngredients.has(ingredient)) return 1;
-  return 3;
-}
-
-function ingredientLabel(ingredient) {
-  if (specialtyIngredients.has(ingredient)) return "Specialty bottle";
-  if (pantryStaples.has(ingredient)) return "Pantry staple";
-  if (easyGrabIngredients.has(ingredient)) return "Easy grab";
-  return "Bottle";
-}
-
-function matchLabel(recipe) {
-  if (!recipe.missing.length) return "Ready now";
-  if (recipe.missing.every((ingredient) => easyGrabIngredients.has(ingredient))) return "Easy errand";
-  if (recipe.missing.some((ingredient) => specialtyIngredients.has(ingredient))) return "Specialty run";
-  return "Worth a run";
+function groupCountText(group) {
+  const selected = group.items.filter((item) => selectedIngredients.has(item)).length;
+  return selected ? `${selected} selected` : "";
 }
 
 function renderIngredientPicker() {
   if (!ingredientPicker) return;
-  const visibleGroups = ingredientGroups.filter((group) => activeIngredientStep === "all" || group.key === activeIngredientStep);
+  const query = fold(ingredientSearch ? ingredientSearch.value.trim() : "");
+  const visibleGroups = ingredientGroups
+    .map((group) => ({ ...group, visible: group.items.filter((item) => fold(item).includes(query)) }))
+    .filter((group) => group.visible.length);
+
+  if (!visibleGroups.length) {
+    ingredientPicker.innerHTML = `<p class="shelf-empty">No ingredient matches that search.</p>`;
+    return;
+  }
+
   ingredientPicker.innerHTML = visibleGroups
     .map(
       (group) => `
-      <fieldset class="ingredient-group">
-        <legend>${escapeHtml(group.title)}</legend>
+      <fieldset class="shelf-group">
+        <legend>${escapeHtml(group.title)}<span class="shelf-group-count" data-group-count="${escapeHtml(group.key)}">${groupCountText(group)}</span></legend>
         <div class="ingredient-options">
-          ${group.items
+          ${group.visible
             .map(
               (item) => `
               <label class="ingredient-option">
@@ -340,93 +290,75 @@ function renderIngredientPicker() {
     .join("");
 }
 
+function updateGroupCounts() {
+  ingredientGroups.forEach((group) => {
+    const el = ingredientPicker.querySelector(`[data-group-count="${group.key}"]`);
+    if (el) el.textContent = groupCountText(group);
+  });
+}
+
+function matchRowHtml(recipe) {
+  const detail = recipe.missing.length
+    ? `Add ${recipe.missing.map((ingredient) => `<strong>${escapeHtml(ingredient)}</strong>`).join(" and ")}`
+    : `${escapeHtml(recipe.type)} · ${escapeHtml(recipe.time)}`;
+  return `
+    <a class="match-row" href="${recipePath(recipe.id)}">
+      <span class="match-name">${escapeHtml(recipe.name)}</span>
+      <span class="match-detail">${detail}</span>
+      <span class="match-arrow" aria-hidden="true">&rarr;</span>
+    </a>
+  `;
+}
+
 function renderMatches() {
-  if (!matchResults || !selectedCount || !matchCount) return;
+  if (!matchResults || !selectedCount) return;
   const matches = pantryMatches();
   const ready = matches.filter((recipe) => recipe.missing.length === 0);
   const near = matches.filter((recipe) => recipe.missing.length > 0);
   const activeMatches = activeMatchTab === "ready" ? ready : near;
+  const hasShelf = selectedIngredients.size > 0;
 
-  selectedCount.textContent = `${selectedIngredients.size} selected`;
-  matchCount.textContent = `${ready.length} ready / ${near.length} close`;
+  selectedCount.textContent = hasShelf ? `${selectedIngredients.size} on your shelf` : "Nothing selected yet";
+  if (clearPantry) clearPantry.hidden = !hasShelf;
   matchTabs.forEach((tab) => {
     const isActive = tab.dataset.matchTab === activeMatchTab;
+    const label = tab.dataset.matchTab === "ready" ? "Ready now" : "1 or 2 away";
+    const total = tab.dataset.matchTab === "ready" ? ready.length : near.length;
+    tab.innerHTML = hasShelf ? `${label}<span class="match-tab-count">${total}</span>` : label;
     tab.classList.toggle("active", isActive);
     tab.setAttribute("aria-selected", String(isActive));
   });
 
-  if (!selectedIngredients.size) {
-    matchResults.innerHTML = `<p class="empty-state compact">Choose a few bottles and ingredients to see your cocktail options.</p>`;
-    if (shoppingInsights) {
-      shoppingInsights.innerHTML = `<p>Use a preset or start with one spirit to see high-leverage next buys.</p>`;
-    }
+  const jump = document.querySelector("#match-jump");
+  if (jump) {
+    jump.hidden = !hasShelf;
+    jump.innerHTML = `<span>${ready.length} ready now, ${near.length} close</span><span aria-hidden="true">See drinks &darr;</span>`;
+  }
+
+  renderShoppingInsights(matches);
+
+  if (!hasShelf) {
+    matchResults.innerHTML = `<p class="empty-state compact">Tick a few ingredients, or use a quick start shelf, to see what you can make.</p>`;
     return;
   }
 
   if (!activeMatches.length) {
-    renderShoppingInsights(matches);
-    matchResults.innerHTML = `<p class="empty-state compact">${activeMatchTab === "ready" ? "Nothing is fully ready yet. Check the missing 1-2 tab for close calls." : "No near matches yet. Add a spirit, citrus, or sweetener to widen the list."}</p>`;
+    matchResults.innerHTML = `<p class="empty-state compact">${activeMatchTab === "ready" ? "Nothing is fully ready yet. Check the drinks that are 1 or 2 ingredients away." : "No close matches yet. Add a spirit, some citrus, or a sweetener."}</p>`;
     return;
   }
 
-  matchResults.innerHTML = activeMatches
-    .map(
-      (recipe) => `
-      <article class="match-card">
-        <div>
-          <p class="match-kicker">${matchLabel(recipe)}</p>
-          <h3>${escapeHtml(recipe.name)}</h3>
-          <div class="scan-row">
-            <span>${escapeHtml(recipe.type)}</span>
-            <span>${escapeHtml(recipe.time)}</span>
-            <span>${escapeHtml(recipe.strength)}</span>
-          </div>
-          <p>${escapeHtml(recipe.summary)}</p>
-          ${
-            recipe.missing.length
-              ? `<div class="missing-chips">${recipe.missing
-                  .map((ingredient) => `<span>${escapeHtml(ingredient)} <em>${ingredientLabel(ingredient)}</em></span>`)
-                  .join("")}</div>`
-              : `<p class="missing-list ready"><strong>You have it all.</strong></p>`
-          }
-        </div>
-        <a href="${recipePath(recipe.id)}">Recipe</a>
-      </article>
-    `,
-    )
-    .join("");
-  renderShoppingInsights(matches);
+  matchResults.innerHTML = activeMatches.map(matchRowHtml).join("");
 }
 
 function renderShoppingInsights(matches = pantryMatches()) {
-  if (!shoppingInsights) return;
-  if (!selectedIngredients.size) return;
-  const unlocks = new Map();
-  matches
-    .filter((recipe) => recipe.missing.length === 1)
-    .forEach((recipe) => {
-      const ingredient = recipe.missing[0];
-      if (selectedIngredients.has(ingredient)) return;
-      if (!unlocks.has(ingredient)) unlocks.set(ingredient, []);
-      unlocks.get(ingredient).push(recipe.name);
-    });
-
-  const ranked = [...unlocks.entries()]
-    .map(([ingredient, names]) => ({ ingredient, names, cost: ingredientCost(ingredient) }))
-    .sort((a, b) => b.names.length - a.names.length || a.cost - b.cost || a.ingredient.localeCompare(b.ingredient))
-    .slice(0, 3);
-
-  if (!ranked.length) {
-    shoppingInsights.innerHTML = `<p>Your current shelf has no single-ingredient unlocks. Add one versatile spirit, citrus, or sweetener to widen the map.</p>`;
-    return;
-  }
-
+  if (!shoppingInsights || !shoppingPanel) return;
+  const ranked = selectedIngredients.size ? bestNextBuys(matches, selectedIngredients, pantryConfig) : [];
+  shoppingPanel.hidden = !ranked.length;
   shoppingInsights.innerHTML = ranked
     .map(
       (item) => `
-      <button type="button" data-add-ingredient="${escapeHtml(item.ingredient)}">
-        <strong>${escapeHtml(item.ingredient)}</strong>
-        <span>${ingredientLabel(item.ingredient)} - unlocks ${item.names.length}</span>
+      <button type="button" data-add-ingredient="${escapeHtml(item.ingredient)}" title="Add ${escapeHtml(item.ingredient)} to your shelf">
+        + ${escapeHtml(item.ingredient)}<span>unlocks ${item.names.length}</span>
       </button>
     `,
     )
@@ -436,18 +368,13 @@ function renderShoppingInsights(matches = pantryMatches()) {
 function renderPantry() {
   renderIngredientPicker();
   renderMatches();
-  shelfSteps.forEach((step) => {
-    const isActive = step.dataset.step === activeIngredientStep;
-    step.classList.toggle("active", isActive);
-    step.setAttribute("aria-selected", String(isActive));
-  });
 }
 
 function renderDialogIngredients(recipe) {
   const ingredientList = document.querySelector("#dialog-ingredients");
   if (!ingredientList) return;
   ingredientList.innerHTML = recipe.ingredients
-    .map((ingredient) => `<li>${escapeHtml(scaleIngredient(ingredient, currentBatchSize))}</li>`)
+    .map((ingredient) => `<li>${escapeHtml(formatIngredient(ingredient, currentBatchSize, currentUnit))}</li>`)
     .join("");
 }
 
@@ -464,10 +391,37 @@ function updateBatchButtons() {
   });
 }
 
+// Recipes are written in ounces. The first visit picks a unit from the
+// browser's locale; after that the visitor's own choice is remembered.
+function loadUnit() {
+  try {
+    const saved = localStorage.getItem(unitKey);
+    if (saved === "oz" || saved === "ml") return saved;
+  } catch {
+    // Fall through to the locale default.
+  }
+  return defaultUnit(navigator.language);
+}
+
+function applyUnit(recipe) {
+  renderDialogIngredients(recipe);
+  // Amounts inside the method and variations text are marked up by build.js.
+  document.querySelectorAll("[data-measure]").forEach((span) => {
+    span.textContent = currentUnit === "ml" ? convertToMl(span.dataset.measure) : span.dataset.measure;
+  });
+  unitButtons.forEach((button) => {
+    const isActive = button.dataset.unit === currentUnit;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  });
+}
+
 function initRecipeDetailPage() {
   if (!currentRecipeId) return;
   const recipe = recipes.find((item) => item.id === currentRecipeId);
   if (!recipe) return;
+  currentUnit = loadUnit();
+  applyUnit(recipe);
   recordRecentRecipe(currentRecipeId);
   updateDialogFavorite();
   updateBatchButtons();
@@ -497,9 +451,12 @@ if (ingredientPicker) {
       selectedIngredients.delete(event.target.value);
     }
     saveShelf();
+    updateGroupCounts();
     renderMatches();
   });
 }
+
+if (ingredientSearch) ingredientSearch.addEventListener("input", renderIngredientPicker);
 
 matchTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
@@ -508,28 +465,12 @@ matchTabs.forEach((tab) => {
   });
 });
 
-shelfSteps.forEach((step) => {
-  step.addEventListener("click", () => {
-    activeIngredientStep = step.dataset.step;
-    renderPantry();
-  });
-});
-
 presetButtons.forEach((button) => {
   button.addEventListener("click", () => {
     selectedIngredients.clear();
     presets[button.dataset.preset].forEach((ingredient) => selectedIngredients.add(ingredient));
+    if (ingredientSearch) ingredientSearch.value = "";
     activeMatchTab = "ready";
-    saveShelf();
-    renderPantry();
-  });
-});
-
-startSpiritButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    selectedIngredients.add(button.dataset.startSpirit);
-    activeIngredientStep = "produce";
-    activeMatchTab = "near";
     saveShelf();
     renderPantry();
   });
@@ -559,6 +500,19 @@ batchButtons.forEach((button) => {
   });
 });
 
+unitButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    currentUnit = button.dataset.unit;
+    try {
+      localStorage.setItem(unitKey, currentUnit);
+    } catch {
+      // The choice still applies to this page view.
+    }
+    const recipe = recipes.find((item) => item.id === currentRecipeId);
+    if (recipe) applyUnit(recipe);
+  });
+});
+
 if (shoppingInsights) {
   shoppingInsights.addEventListener("click", (event) => {
     const button = event.target.closest("[data-add-ingredient]");
@@ -581,10 +535,6 @@ const clearSelectedShelf = () => {
 
 if (clearPantry) {
   clearPantry.addEventListener("click", clearSelectedShelf);
-}
-
-if (resetShelfButton) {
-  resetShelfButton.addEventListener("click", clearSelectedShelf);
 }
 
 // ---------------------------------------------------------------------------

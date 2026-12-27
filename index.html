@@ -11,10 +11,14 @@
     />
     <meta property="og:title" content="Shelf&Stir" />
     <meta property="og:description" content="Find cocktails you can make with the bottles and ingredients already on your shelf." />
-    <meta property="og:image" content="assets/og-image.jpg" />
+    <meta property="og:image" content="https://decentkiwi.github.io/ShelfnStir/assets/og-image.jpg" />
+    <meta property="og:url" content="https://decentkiwi.github.io/ShelfnStir/" />
+    <meta property="og:type" content="website" />
+    <link rel="canonical" href="https://decentkiwi.github.io/ShelfnStir/" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="assets/favicon.png" />
-    <link rel="stylesheet" href="styles.css?v=20261006-glassware" />
+    <link rel="stylesheet" href="styles.css?v=20261113" />
+    <script src="theme.js?v=20261113"></script>
   </head>
   <body>
     <header class="site-header">
@@ -52,64 +56,42 @@
 
       <section class="pantry-section" id="pantry" aria-labelledby="pantry-title">
         <div class="pantry-intro">
-          <div>
-            <p class="eyebrow">Bottle math</p>
-            <h2 id="pantry-title">Tell us what you have. We'll pour the possibilities.</h2>
-            <p>
-              Move through your shelf by category, or use a quick preset. Results are
-              ranked by readiness, effort, and shopping pain so a lime does not count the
-              same as a rare liqueur.
-            </p>
-          </div>
-          <div class="pantry-actions">
-            <button type="button" data-preset="starter">Starter shelf</button>
-            <button type="button" data-preset="tequila">Tequila night</button>
-            <button type="button" data-preset="vodka">Vodka only</button>
-            <button type="button" data-preset="zero">Zero-proof</button>
-            <button type="button" id="clear-pantry">Clear all</button>
-          </div>
-        </div>
-
-        <div class="guided-start" aria-label="Start with a bottle">
-          <p class="match-kicker">Start with one bottle</p>
-          <div>
-            <button type="button" data-start-spirit="gin">Gin</button>
-            <button type="button" data-start-spirit="bourbon">Bourbon</button>
-            <button type="button" data-start-spirit="blanco tequila">Tequila</button>
-            <button type="button" data-start-spirit="white rum">Rum</button>
-            <button type="button" data-start-spirit="vodka">Vodka</button>
-            <button type="button" data-start-spirit="mezcal">Mezcal</button>
-          </div>
-        </div>
-
-        <div class="shelf-steps" role="tablist" aria-label="Ingredient categories">
-          <button class="shelf-step active" type="button" data-step="all">All</button>
-          <button class="shelf-step" type="button" data-step="spirits">Spirits</button>
-          <button class="shelf-step" type="button" data-step="liqueurs">Liqueurs</button>
-          <button class="shelf-step" type="button" data-step="produce">Citrus</button>
-          <button class="shelf-step" type="button" data-step="mixers">Mixers</button>
-          <button class="shelf-step" type="button" data-step="pantry">Pantry</button>
-        </div>
-
-        <div class="shelf-toolbar" aria-label="Shelf controls">
-          <button type="button" class="shelf-reset" id="reset-shelf">Reset selection</button>
-          <button type="button" class="shelf-reset secondary" data-preset="starter">Starter shelf</button>
+          <p class="eyebrow">Shelf matcher</p>
+          <h2 id="pantry-title">What can you make tonight?</h2>
+          <p>Tick what's on your shelf. We'll show the drinks you can make now and the ones that are one or two ingredients away.</p>
         </div>
 
         <div class="pantry-layout">
-          <noscript><p class="empty-state">The pantry matcher needs JavaScript. You can still browse every recipe from the Recipes page.</p></noscript>
-          <div id="ingredient-picker" class="ingredient-picker" aria-label="Ingredient selector"></div>
-          <aside class="match-panel" aria-live="polite">
+          <noscript><p class="empty-state">The shelf matcher needs JavaScript. You can still browse every recipe from the Recipes page.</p></noscript>
+          <div class="shelf-panel">
+            <div class="shelf-bar">
+              <label class="shelf-search">
+                <span class="visually-hidden">Find an ingredient</span>
+                <input type="search" id="ingredient-search" placeholder="Find an ingredient" autocomplete="off" />
+              </label>
+              <button type="button" class="shelf-clear" id="clear-pantry" hidden>Clear all</button>
+            </div>
+            <div class="shelf-presets" role="group" aria-label="Quick start shelves">
+              <span>Quick start</span>
+              <button type="button" data-preset="starter">Starter shelf</button>
+              <button type="button" data-preset="tequila">Tequila night</button>
+              <button type="button" data-preset="vodka">Vodka only</button>
+              <button type="button" data-preset="zero">Zero-proof</button>
+            </div>
+            <div id="ingredient-picker" class="ingredient-picker" aria-label="Ingredient selector"></div>
+            <a class="match-jump" id="match-jump" href="#match-title" hidden></a>
+          </div>
+          <aside class="match-panel" aria-live="polite" aria-labelledby="match-title">
             <div class="match-summary">
-              <span id="selected-count">0 selected</span>
-              <span id="match-count">0 matches</span>
+              <h3 id="match-title">Your drinks</h3>
+              <span id="selected-count">Nothing selected yet</span>
             </div>
             <div class="match-tabs" role="tablist" aria-label="Match type">
-              <button class="match-tab active" type="button" data-match-tab="ready">Ready now</button>
-              <button class="match-tab" type="button" data-match-tab="near">Worth a run</button>
+              <button class="match-tab active" type="button" role="tab" data-match-tab="ready">Ready now</button>
+              <button class="match-tab" type="button" role="tab" data-match-tab="near">1 or 2 away</button>
             </div>
             <div id="match-results" class="match-results"></div>
-            <div class="shopping-panel">
+            <div class="shopping-panel" id="shopping-panel" hidden>
               <p class="match-kicker">Best next buys</p>
               <div id="shopping-insights" class="shopping-insights"></div>
             </div>
@@ -174,16 +156,17 @@
       <nav aria-label="Footer navigation">
         <a href="recipes.html">Recipes</a>
         <a href="bar-guide.html">Bar Guide</a>
+        <a href="ingredients/">Ingredients</a>
         <a href="privacy.html">Privacy</a>
         <a href="terms.html">Terms</a>
         <a href="responsible-drinking.html">Responsible drinking</a>
       </nav>
     </footer>
 
-    <script src="data/recipes-data.js?v=20261006"></script>
-    <script src="data/pantry-config.js?v=20260829"></script>
-    <script src="data/glassware.js?v=20261006"></script>
-    <script src="data/recipe-helpers.js?v=20260829"></script>
-    <script src="script.js?v=20261006-glassware"></script>
+    <script src="data/recipes-data.js?v=20261113"></script>
+    <script src="data/pantry-config.js?v=20261113"></script>
+    <script src="data/glassware.js?v=20261113"></script>
+    <script src="data/recipe-helpers.js?v=20261113"></script>
+    <script src="script.js?v=20261113"></script>
   </body>
 </html>
