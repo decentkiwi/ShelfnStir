@@ -102,3 +102,31 @@ test("buildRecipes turns blueprint tuples into recipe objects with derived field
   assert.deepEqual(built.variations, []);
   assert.ok(Array.isArray(built.flavorTags) && Array.isArray(built.effortTags) && Array.isArray(built.substitutions));
 });
+
+test("formatIngredient converts ounces and teaspoons to millilitres", () => {
+  assert.equal(h.formatIngredient("2 oz gin", 1, "ml"), "60 ml gin");
+  assert.equal(h.formatIngredient("3/4 oz lime juice", 1, "ml"), "22.5 ml lime juice");
+  assert.equal(h.formatIngredient("1 1/2 oz white rum", 1, "ml"), "45 ml white rum");
+  assert.equal(h.formatIngredient("1 tsp absinthe", 1, "ml"), "5 ml absinthe");
+  assert.equal(h.formatIngredient("Top with 3 oz soda water", 1, "ml"), "Top with 90 ml soda water");
+});
+
+test("formatIngredient leaves ounces, dashes, and unmeasured items alone", () => {
+  assert.equal(h.formatIngredient("2 oz gin", 1, "oz"), "2 oz gin");
+  assert.equal(h.formatIngredient("2 dashes Angostura bitters", 1, "ml"), "2 dashes Angostura bitters");
+  assert.equal(h.formatIngredient("Orange peel", 4, "ml"), "Orange peel");
+});
+
+test("formatIngredient applies the batch size before converting", () => {
+  assert.equal(h.formatIngredient("3/4 oz lime juice", 4, "oz"), "3 oz lime juice");
+  assert.equal(h.formatIngredient("3/4 oz lime juice", 4, "ml"), "90 ml lime juice");
+  assert.equal(h.formatIngredient("1 1/2 oz gin", 8, "ml"), "360 ml gin");
+});
+
+test("defaultUnit is ounces only for locales that pour in ounces", () => {
+  assert.equal(h.defaultUnit("en-US"), "oz");
+  assert.equal(h.defaultUnit("en-SG"), "ml");
+  assert.equal(h.defaultUnit("fr-FR"), "ml");
+  assert.equal(h.defaultUnit(""), "ml");
+  assert.equal(h.defaultUnit(undefined), "ml");
+});

@@ -10,6 +10,7 @@ const { loadEnvLocal } = require("./db/env.js");
 const { fetchRecipeBlueprints, fetchIngredientGroups, fetchRatingSummaries } = require("./db/fetch-recipes.js");
 const { buildRecipes, escapeHtml } = require("./data/recipe-helpers.js");
 const { glassTypes, glassByKey } = require("./data/glassware.js");
+const pantryConfig = require("./data/pantry-config.js");
 
 loadEnvLocal();
 
@@ -17,7 +18,10 @@ const ROOT = __dirname;
 const BASE_URL = "https://decentkiwi.github.io/ShelfnStir/";
 const BUILD_DATE = new Date().toISOString().slice(0, 10);
 
+const VERSION = "20261113";
+
 let recipes;
+let ingredientGroupsData = [];
 let ratingSummaries = new Map();
 
 // The browser only needs the fields up to `glass`. The about/variations text
@@ -52,16 +56,87 @@ function timeToIsoDuration(time) {
   return Number.isFinite(minutes) ? `PT${minutes}M` : undefined;
 }
 
+// Drinks named in a recipe's notes (variations, history) are the strongest
+// "related" signal, then shared ingredients, then shared tags.
 function relatedRecipes(recipe, count = 4) {
+  const notes = [recipe.about, ...recipe.variations].join(" ");
   const scored = recipes
     .filter((candidate) => candidate.id !== recipe.id)
     .map((candidate) => {
       const sharedTags = candidate.tags.filter((tag) => recipe.tags.includes(tag)).length;
-      return { candidate, sharedTags };
+      const sharedIngredients = candidate.required.filter((item) => recipe.required.includes(item)).length;
+      const mentioned = nameMatcher(candidate.name).test(notes) ? 6 : 0;
+      return { candidate, score: mentioned + sharedIngredients * 1.5 + sharedTags };
     })
-    .filter((entry) => entry.sharedTags > 0)
-    .sort((a, b) => b.sharedTags - a.sharedTags || a.candidate.name.localeCompare(b.candidate.name));
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || a.candidate.name.localeCompare(b.candidate.name));
   return scored.slice(0, count).map((entry) => entry.candidate);
+}
+
+// Matches a drink name as a whole phrase. "Cocchi Americano" and "Hemingway
+// Daiquiri" are different things from the Americano and the Daiquiri, so
+// those are not treated as mentions.
+function nameMatcher(name, flags = "") {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\w-])(?<!Cocchi |Hemingway )${escaped}(?![\\w-])`, flags);
+}
+
+// Turns the first mention of each other recipe on the site into a link.
+// Takes and returns escaped HTML. Longer names go first so "Oaxaca Old
+// Fashioned" is not linked as "Old Fashioned".
+function linkRecipeNames(html, currentRecipe, prefix = "../") {
+  const links = [];
+  let out = html;
+  [...recipes]
+    .filter((recipe) => recipe.id !== currentRecipe.id)
+    .sort((a, b) => b.name.length - a.name.length)
+    .forEach((recipe) => {
+      const name = escapeHtml(recipe.name);
+      out = out.replace(nameMatcher(name), () => {
+        links.push(`<a href="${prefix}${recipe.id}/">${name}</a>`);
+        return `\u0000${links.length - 1}\u0000`;
+      });
+    });
+  return out.replace(/\u0000(\d+)\u0000/g, (match, index) => links[Number(index)]);
+}
+
+// Wraps "1 1/2 oz" style amounts so script.js can show them in millilitres.
+function measureSpans(html) {
+  return html.replace(/(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*(oz|tsp)\b/g, (match) => `<span data-measure="${match}">${match}</span>`);
+}
+
+function ingredientSlug(ingredient) {
+  return ingredient.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function titleCase(text) {
+  return text.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
+function selectableIngredients() {
+  return ingredientGroupsData.flatMap((group) => group.items);
+}
+
+// A recipe that requires "whiskey" is satisfied by bourbon or rye, so those
+// ingredient pages list it too.
+function recipesUsing(ingredient) {
+  const accepted = new Set([ingredient, ...(pantryConfig.ingredientEquivalents[ingredient] || [])]);
+  return recipes.filter((recipe) => recipe.required.some((item) => accepted.has(item)));
+}
+
+// The ingredient pages a required ingredient should link to.
+function ingredientPagesFor(required) {
+  const selectable = selectableIngredients();
+  if (selectable.includes(required)) return [required];
+  return selectable.filter((item) => (pantryConfig.ingredientEquivalents[item] || []).includes(required));
+}
+
+function ingredientLinksHtml(recipe) {
+  const items = [...new Set(recipe.required.flatMap(ingredientPagesFor))];
+  if (!items.length) return "";
+  return `<p class="ingredient-links"><span>Browse by ingredient</span> ${items
+    .map((item) => `<a href="../../ingredients/${ingredientSlug(item)}/">${escapeHtml(item)}</a>`)
+    .join(" ")}</p>`;
 }
 
 // Raw egg white is a food-safety issue worth flagging on the recipe itself.
@@ -75,14 +150,15 @@ function recipeNotesHtml(recipe) {
   return `<div class="recipe-notes">
             ${recipe.about ? `<div>
               <h3>About the ${escapeHtml(recipe.name)}</h3>
-              <p>${escapeHtml(recipe.about)}</p>
+              <p>${linkRecipeNames(escapeHtml(recipe.about), recipe)}</p>
             </div>` : ""}
             ${recipe.variations.length ? `<div>
               <h3>Variations</h3>
               <ul>
                 ${recipe.variations.map((variation) => {
                   const [label, ...rest] = variation.split(": ");
-                  return rest.length ? `<li><strong>${escapeHtml(label)}:</strong> ${escapeHtml(rest.join(": "))}</li>` : `<li>${escapeHtml(variation)}</li>`;
+                  const linked = (text) => measureSpans(linkRecipeNames(escapeHtml(text), recipe));
+                  return rest.length ? `<li><strong>${linked(label)}:</strong> ${linked(rest.join(": "))}</li>` : `<li>${linked(variation)}</li>`;
                 }).join("\n                ")}
               </ul>
             </div>` : ""}
@@ -170,12 +246,12 @@ function writeBarGuideGlassware() {
   console.log("Updated glassware section in bar-guide.html");
 }
 
-function recipeCardHtml(recipe) {
+function recipeCardHtml(recipe, prefix = "../") {
   return `
     <article class="recipe-card">
       <div class="recipe-card-content">
         <div class="tag-row"><span class="tag">${escapeHtml(recipe.type)}</span></div>
-        <h3><a href="../${recipe.id}/">${escapeHtml(recipe.name)}</a></h3>
+        <h3><a href="${prefix}${recipe.id}/">${escapeHtml(recipe.name)}</a></h3>
         <p>${escapeHtml(recipe.summary)}</p>
         <div class="spec">
           <span>${escapeHtml(recipe.type)}</span>
@@ -184,7 +260,7 @@ function recipeCardHtml(recipe) {
           ${recipe.glass ? `<span>${escapeHtml(glassByKey[recipe.glass].name)}</span>` : ""}
         </div>
         <div class="card-actions">
-          <a href="../${recipe.id}/">View recipe</a>
+          <a href="${prefix}${recipe.id}/">View recipe</a>
         </div>
       </div>
     </article>
@@ -281,7 +357,8 @@ function recipePageHtml(recipe) {
     <meta property="og:url" content="${canonical}" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="../../assets/favicon.png" />
-    <link rel="stylesheet" href="../../styles.css?v=20261111" />
+    <link rel="stylesheet" href="../../styles.css?v=${VERSION}" />
+    <script src="../../theme.js?v=${VERSION}"></script>
     <script type="application/ld+json">${recipeJsonLd(recipe)}</script>
   </head>
   <body data-recipe-id="${recipe.id}">
@@ -327,6 +404,11 @@ function recipePageHtml(recipe) {
               <button type="button" data-batch="4">4</button>
               <button type="button" data-batch="8">8</button>
             </div>
+            <div class="batch-control" role="group" aria-label="Units">
+              <span>Units</span>
+              <button type="button" data-unit="oz" class="active">oz</button>
+              <button type="button" data-unit="ml">ml</button>
+            </div>
           </div>
 
           <div class="dialog-columns">
@@ -345,11 +427,12 @@ function recipePageHtml(recipe) {
                   : ""
               }
               ${eggNoteHtml(recipe)}
+              ${ingredientLinksHtml(recipe)}
             </div>
             <div>
               <h3>Method</h3>
               <ol id="dialog-method">
-                ${recipe.method.map((step) => `<li>${escapeHtml(step)}</li>`).join("\n                ")}
+                ${recipe.method.map((step) => `<li>${measureSpans(escapeHtml(step))}</li>`).join("\n                ")}
               </ol>
               ${glassNoteHtml(recipe)}
             </div>
@@ -371,7 +454,7 @@ function recipePageHtml(recipe) {
           </div>
         </div>
         <div class="recipe-grid">
-          ${related.map(recipeCardHtml).join("\n          ")}
+          ${related.map((item) => recipeCardHtml(item)).join("\n          ")}
         </div>
       </section>`
           : ""
@@ -387,17 +470,18 @@ function recipePageHtml(recipe) {
       <nav aria-label="Footer navigation">
         <a href="../../recipes.html">Recipes</a>
         <a href="../../bar-guide.html">Bar Guide</a>
+        <a href="../../ingredients/">Ingredients</a>
         <a href="../../privacy.html">Privacy</a>
         <a href="../../terms.html">Terms</a>
         <a href="../../responsible-drinking.html">Responsible drinking</a>
       </nav>
     </footer>
 
-    <script src="../../data/recipes-data.js?v=20261006"></script>
-    <script src="../../data/pantry-config.js?v=20260829"></script>
-    <script src="../../data/glassware.js?v=20261006"></script>
-    <script src="../../data/recipe-helpers.js?v=20261111"></script>
-    <script src="../../script.js?v=20261111"></script>
+    <script src="../../data/recipes-data.js?v=${VERSION}"></script>
+    <script src="../../data/pantry-config.js?v=${VERSION}"></script>
+    <script src="../../data/glassware.js?v=${VERSION}"></script>
+    <script src="../../data/recipe-helpers.js?v=${VERSION}"></script>
+    <script src="../../script.js?v=${VERSION}"></script>
   </body>
 </html>
 `;
@@ -414,11 +498,195 @@ function writeRecipePages() {
   console.log(`Wrote ${recipes.length} recipe pages to /recipes/<id>/`);
 }
 
+function ingredientTier(ingredient) {
+  if (pantryConfig.specialtyIngredients.includes(ingredient)) return "a specialty bottle";
+  if (pantryConfig.pantryStaples.includes(ingredient)) return "a pantry staple";
+  if (pantryConfig.easyGrabIngredients.includes(ingredient)) return "an easy grocery-store grab";
+  return "a core bottle";
+}
+
+function listWithAnd(items) {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+// Shared shell for the generated ingredient pages. `prefix` is the path back
+// to the site root.
+function sitePageHtml({ title, description, canonical, prefix, main }) {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <title>${escapeHtml(title)}</title>
+    <meta name="description" content="${escapeHtml(description)}" />
+    <link rel="canonical" href="${canonical}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="${escapeHtml(title)}" />
+    <meta property="og:description" content="${escapeHtml(description)}" />
+    <meta property="og:image" content="${BASE_URL}assets/og-image.jpg" />
+    <meta property="og:url" content="${canonical}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="${prefix}assets/favicon.png" />
+    <link rel="stylesheet" href="${prefix}styles.css?v=${VERSION}" />
+    <script src="${prefix}theme.js?v=${VERSION}"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="${prefix}index.html" aria-label="Shelf and Stir home">
+        <span class="brand-mark">S</span>
+        <span>Shelf&Stir</span>
+      </a>
+      <nav aria-label="Primary navigation">
+        <a href="${prefix}index.html#pantry">What Can I Make?</a>
+        <a href="${prefix}recipes.html">Recipes</a>
+        <a href="${prefix}bar-guide.html">Bar Guide</a>
+      </nav>
+    </header>
+
+    <main id="top">
+${main}
+    </main>
+
+    <footer class="site-footer">
+      <div>
+        <strong>Shelf&Stir</strong>
+        <p>Find cocktails from what you already have at home.</p>
+        <p class="footer-note">For adults of legal drinking age. Please drink responsibly.</p>
+      </div>
+      <nav aria-label="Footer navigation">
+        <a href="${prefix}recipes.html">Recipes</a>
+        <a href="${prefix}bar-guide.html">Bar Guide</a>
+        <a href="${prefix}ingredients/">Ingredients</a>
+        <a href="${prefix}privacy.html">Privacy</a>
+        <a href="${prefix}terms.html">Terms</a>
+        <a href="${prefix}responsible-drinking.html">Responsible drinking</a>
+      </nav>
+    </footer>
+  </body>
+</html>
+`;
+}
+
+function ingredientPageHtml(ingredient, group) {
+  const name = titleCase(ingredient);
+  const drinks = recipesUsing(ingredient);
+  const slug = ingredientSlug(ingredient);
+  const selectable = selectableIngredients();
+
+  // What it is most often mixed with, among ingredients that have a page.
+  const pairCounts = new Map();
+  drinks.forEach((recipe) => {
+    [...new Set(recipe.required.flatMap(ingredientPagesFor))]
+      .filter((item) => item !== ingredient && selectable.includes(item))
+      .forEach((item) => pairCounts.set(item, (pairCounts.get(item) || 0) + 1));
+  });
+  const pairs = [...pairCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 6)
+    .map(([item]) => item);
+
+  const count = `${drinks.length} of our ${recipes.length} recipes`;
+  const intro = drinks.length
+    ? `${name} is ${ingredientTier(ingredient)} used in ${count}${pairs.length ? `, most often alongside ${listWithAnd(pairs.slice(0, 3))}` : ""}.`
+    : `${name} is ${ingredientTier(ingredient)}. None of our recipes call for it by name yet.`;
+  const description = `${drinks.length} cocktail${drinks.length === 1 ? "" : "s"} you can make with ${ingredient}: ${drinks.slice(0, 4).map((recipe) => recipe.name).join(", ")}${drinks.length > 4 ? ", and more" : ""}.`;
+
+  const main = `      <nav class="breadcrumbs" aria-label="Breadcrumb">
+        <a href="../../index.html">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="../">Ingredients</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">${escapeHtml(name)}</span>
+      </nav>
+
+      <section class="recipes-section ingredient-page" aria-labelledby="ingredient-title">
+        <p class="eyebrow">${escapeHtml(group.title)}</p>
+        <h1 id="ingredient-title">Cocktails with ${escapeHtml(name)}</h1>
+        <p class="ingredient-intro">${escapeHtml(intro)}</p>
+        ${
+          pairs.length
+            ? `<p class="ingredient-links"><span>Often mixed with</span> ${pairs
+                .map((item) => `<a href="../${ingredientSlug(item)}/">${escapeHtml(item)}</a>`)
+                .join(" ")}</p>`
+            : ""
+        }
+        <div class="recipe-grid">
+          ${drinks.map((recipe) => recipeCardHtml(recipe, "../../recipes/")).join("\n          ")}
+        </div>
+        <p class="ingredient-cta"><a class="text-link" href="../../index.html#pantry">Tick ${escapeHtml(ingredient)} on your shelf</a> to see what else you can make with it.</p>
+      </section>`;
+
+  return sitePageHtml({
+    title: `Cocktails with ${name} | Shelf&Stir`,
+    description,
+    canonical: `${BASE_URL}ingredients/${slug}/`,
+    prefix: "../../",
+    main,
+  });
+}
+
+function ingredientIndexHtml() {
+  const groups = ingredientGroupsData
+    .map(
+      (group) => `<div class="ingredient-index-group">
+          <h2>${escapeHtml(group.title)}</h2>
+          <ul>
+            ${group.items
+              .map((item) => {
+                const total = recipesUsing(item).length;
+                return `<li><a href="${ingredientSlug(item)}/">${escapeHtml(item)}</a> <span>${total} drink${total === 1 ? "" : "s"}</span></li>`;
+              })
+              .join("\n            ")}
+          </ul>
+        </div>`,
+    )
+    .join("\n        ");
+
+  const main = `      <section class="recipes-section ingredient-page" aria-labelledby="ingredients-title">
+        <p class="eyebrow">Ingredient index</p>
+        <h1 id="ingredients-title">Browse cocktails by ingredient</h1>
+        <p class="ingredient-intro">Pick a bottle, juice, or mixer to see every drink on Shelf&amp;Stir that uses it.</p>
+        <div class="ingredient-index">
+        ${groups}
+        </div>
+      </section>`;
+
+  return sitePageHtml({
+    title: "Cocktail Ingredients | Shelf&Stir",
+    description: "Browse cocktail recipes by ingredient: spirits, liqueurs, citrus, mixers, and pantry staples, each with the drinks that use it.",
+    canonical: `${BASE_URL}ingredients/`,
+    prefix: "../",
+    main,
+  });
+}
+
+function writeIngredientPages() {
+  const dir = path.join(ROOT, "ingredients");
+  // Rebuilt from scratch so a removed ingredient doesn't leave a stale page.
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, "index.html"), ingredientIndexHtml());
+  let total = 0;
+  ingredientGroupsData.forEach((group) => {
+    group.items.forEach((item) => {
+      const itemDir = path.join(dir, ingredientSlug(item));
+      fs.mkdirSync(itemDir);
+      fs.writeFileSync(path.join(itemDir, "index.html"), ingredientPageHtml(item, group));
+      total += 1;
+    });
+  });
+  console.log(`Wrote ${total} ingredient pages to /ingredients/<slug>/`);
+}
+
 function writeSitemap() {
   const staticPages = ["", "recipes.html", "bar-guide.html", "privacy.html", "terms.html", "responsible-drinking.html"];
   const urls = [
     ...staticPages.map((page) => `${BASE_URL}${page}`),
     ...recipes.map((recipe) => `${BASE_URL}recipes/${recipe.id}/`),
+    `${BASE_URL}ingredients/`,
+    ...selectableIngredients().map((item) => `${BASE_URL}ingredients/${ingredientSlug(item)}/`),
   ];
   const body = urls
     .map((url) => `  <url>\n    <loc>${url}</loc>\n    <lastmod>${BUILD_DATE}</lastmod>\n  </url>`)
@@ -455,8 +723,10 @@ async function main() {
 
   writeGeneratedRecipesData(recipeBlueprints, ingredientGroups);
   recipes = buildRecipes(recipeBlueprints);
+  ingredientGroupsData = ingredientGroups;
 
   writeRecipePages();
+  writeIngredientPages();
   writeBarGuideGlassware();
   writeSitemap();
   writeRobots();

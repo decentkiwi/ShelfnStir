@@ -10,10 +10,12 @@ Pick the ingredients on your shelf and Shelf&Stir shows which drinks you can mak
 
 - **Pantry matcher.** Ranks all recipes by how many ingredients you are missing and how hard those are to get (a lime is not the same as a bottle of Chartreuse). Understands equivalents, so bourbon or rye both satisfy "whiskey".
 - **Best next buys.** Suggests the single ingredients that would complete the most drinks.
-- **43 recipes**, each on its own crawlable page with ingredients, method, batch scaling, smart substitutions, the right glass, background, and variations.
+- **43 recipes**, each on its own crawlable page with ingredients, method, batch scaling, an oz / ml switch, smart substitutions, the right glass, background, and variations that link to related drinks.
+- **60 ingredient pages**, one per bottle, juice, or mixer, listing every drink that uses it and what it is most often mixed with.
 - **Search and filters** by spirit, style, flavor, and effort. Search ignores case and accents.
 - **Bar Guide** covering which bottles to buy first and a glassware guide generated from the recipe data.
 - **Optional accounts** to sync favorites and your shelf across devices, plus anonymous star ratings and signed-in comments.
+- **Light and dark themes** that follow the device setting, with a manual switch.
 - **No tracking.** No analytics, ads, or third-party scripts. Fonts and images are self-hosted.
 
 ## How it works
@@ -25,7 +27,7 @@ Postgres (Neon)  ──►  build.js  ──►  static HTML pages + data files 
 ```
 
 - **Postgres is the source of truth for recipe content.** `db/schema.sql` defines the schema and `db/migrate.js` applies it and seeds content idempotently.
-- **`build.js` is a small static-site generator.** It reads recipes from Postgres and writes one page per recipe (with schema.org `Recipe` structured data), the Bar Guide's glassware section, `data/recipes-data.js`, and `sitemap.xml`.
+- **`build.js` is a small static-site generator.** It reads recipes from Postgres and writes one page per recipe (with schema.org `Recipe` structured data), one page per ingredient, the Bar Guide's glassware section, `data/recipes-data.js`, and `sitemap.xml`.
 - **The front end is plain HTML, CSS, and JavaScript** with no framework and no bundler. Matching, search, and filter logic lives in `data/recipe-helpers.js`, which runs unchanged in the browser, in the Worker, and under the test runner.
 - **The API is a Cloudflare Worker** (`src/`) that talks to Neon over its HTTP driver. It serves recipes and handles accounts, favorites, shelves, ratings, and comments.
 
@@ -37,7 +39,9 @@ Postgres (Neon)  ──►  build.js  ──►  static HTML pages + data files 
 | --- | --- |
 | `index.html`, `recipes.html`, `bar-guide.html` | Hand-written pages |
 | `recipes/<id>/index.html` | Generated recipe pages (do not edit) |
+| `ingredients/<slug>/index.html` | Generated ingredient pages (do not edit) |
 | `script.js`, `styles.css` | Front-end behavior and styling |
+| `theme.js` | Sets the light or dark theme before the page paints |
 | `data/recipe-helpers.js` | Shared pure logic: matcher, search, filters, derived tags |
 | `data/pantry-config.js` | Hand-written matcher configuration: presets, equivalents, cost tiers |
 | `data/glassware.js` | Glass descriptions and the per-recipe glass seed |
@@ -84,7 +88,7 @@ Current versions of Wrangler need Node.js 20 or newer.
 
 `npm test` runs Node's built-in test runner with no extra dependencies, and GitHub Actions runs it on every push to `main` and on pull requests. The suite covers:
 
-- **Helpers** (`test/helpers.test.js`): ingredient scaling, HTML escaping, derived flavor and effort tags, search, and filters.
+- **Helpers** (`test/helpers.test.js`): ingredient scaling, oz to ml conversion, HTML escaping, derived flavor and effort tags, search, and filters.
 - **Matcher** (`test/matcher.test.js`): equivalents, cost ranking, sort order, presets, and next-buy suggestions.
 - **Content integrity** (`test/data.test.js`): every recipe has a valid glass, notes, and ingredients that can actually be selected, and no shaken drink is labeled "no shaker".
 

@@ -45,6 +45,32 @@
     });
   }
 
+  // Bar measures: 1 oz is poured as 30 ml and a teaspoon as 5 ml. Amounts
+  // round to the nearest 2.5 ml (a quarter ounce is 7.5 ml), or to 5 ml once
+  // a batch gets large enough that the half no longer matters.
+  function formatMl(ml) {
+    const step = ml >= 120 ? 5 : 2.5;
+    return String(Math.round(ml / step) * step);
+  }
+
+  function convertToMl(ingredient) {
+    return ingredient.replace(/(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*(oz|tsp)\b/g, (match, amount, unit) => {
+      return `${formatMl(amountToNumber(amount) * (unit === "oz" ? 30 : 5))} ml`;
+    });
+  }
+
+  // One place for how an ingredient line is displayed: batch size first,
+  // then the visitor's unit preference ("oz" or "ml").
+  function formatIngredient(ingredient, batchSize = 1, unit = "oz") {
+    const scaled = scaleIngredient(ingredient, batchSize);
+    return unit === "ml" ? convertToMl(scaled) : scaled;
+  }
+
+  // Countries that pour in ounces; everyone else gets millilitres by default.
+  function defaultUnit(locale) {
+    return /-(US|LR|MM)\b/i.test(locale || "") ? "oz" : "ml";
+  }
+
   function recipeFlavorTags(recipe) {
     const flavors = new Set();
     const text = [recipe.type, recipe.strength, recipe.summary, ...recipe.tags, ...recipe.required].join(" ").toLowerCase();
@@ -214,6 +240,9 @@
     amountToNumber,
     formatAmount,
     scaleIngredient,
+    convertToMl,
+    formatIngredient,
+    defaultUnit,
     recipeFlavorTags,
     recipeEffortTags,
     recipeSubstitutions,

@@ -20,11 +20,12 @@ const FILES = [
   "responsible-drinking.html",
   "styles.css",
   "script.js",
+  "theme.js",
   "_headers",
   "robots.txt",
   "sitemap.xml",
 ];
-const DIRS = ["assets", "data", "recipes"];
+const DIRS = ["assets", "data", "recipes", "ingredients"];
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT);
