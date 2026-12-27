@@ -1,8 +1,17 @@
-import { handleSignup, handleLogin, handleLogout, handleMe, handleDeleteAccount } from "./routes/auth.js";
+import {
+  handleSignup,
+  handleLogin,
+  handleLogout,
+  handleMe,
+  handleDeleteAccount,
+  handleRecover,
+  handleChangePassword,
+  handleNewRecoveryCode,
+} from "./routes/auth.js";
 import { listFavorites, addFavorite, removeFavorite } from "./routes/favorites.js";
 import { getShelf, putShelf } from "./routes/shelf.js";
 import { getRatings, submitRating } from "./routes/ratings.js";
-import { listComments, postComment } from "./routes/comments.js";
+import { listComments, postComment, deleteComment, reportComment, blockCommenter, listBlocks, removeBlock } from "./routes/comments.js";
 import { listRecipes, getRecipe } from "./routes/recipes.js";
 import { listIngredients } from "./routes/ingredients.js";
 import { jsonError } from "./respond.js";
@@ -28,6 +37,9 @@ const routes = [
   { method: "GET", pattern: /^\/api\/recipes\/(?<recipeId>[a-z0-9-]+)$/, handler: getRecipe },
   { method: "POST", pattern: /^\/api\/auth\/signup$/, handler: handleSignup, limiter: "AUTH_LIMITER" },
   { method: "POST", pattern: /^\/api\/auth\/login$/, handler: handleLogin, limiter: "AUTH_LIMITER" },
+  { method: "POST", pattern: /^\/api\/auth\/recover$/, handler: handleRecover, limiter: "AUTH_LIMITER" },
+  { method: "POST", pattern: /^\/api\/me\/password$/, handler: handleChangePassword, limiter: "AUTH_LIMITER" },
+  { method: "POST", pattern: /^\/api\/me\/recovery-code$/, handler: handleNewRecoveryCode, limiter: "AUTH_LIMITER" },
   { method: "POST", pattern: /^\/api\/auth\/logout$/, handler: handleLogout },
   { method: "GET", pattern: /^\/api\/me$/, handler: handleMe },
   { method: "DELETE", pattern: /^\/api\/me$/, handler: handleDeleteAccount, limiter: "AUTH_LIMITER" },
@@ -40,6 +52,11 @@ const routes = [
   { method: "POST", pattern: /^\/api\/recipes\/(?<recipeId>[a-z0-9-]+)\/ratings$/, handler: submitRating, limiter: "WRITE_LIMITER" },
   { method: "GET", pattern: /^\/api\/recipes\/(?<recipeId>[a-z0-9-]+)\/comments$/, handler: listComments },
   { method: "POST", pattern: /^\/api\/recipes\/(?<recipeId>[a-z0-9-]+)\/comments$/, handler: postComment, limiter: "AUTH_LIMITER" },
+  { method: "DELETE", pattern: /^\/api\/comments\/(?<commentId>\d{1,15})$/, handler: deleteComment, limiter: "WRITE_LIMITER" },
+  { method: "POST", pattern: /^\/api\/comments\/(?<commentId>\d{1,15})\/report$/, handler: reportComment, limiter: "WRITE_LIMITER" },
+  { method: "POST", pattern: /^\/api\/comments\/(?<commentId>\d{1,15})\/block$/, handler: blockCommenter, limiter: "WRITE_LIMITER" },
+  { method: "GET", pattern: /^\/api\/blocks$/, handler: listBlocks },
+  { method: "DELETE", pattern: /^\/api\/blocks\/(?<userId>\d{1,15})$/, handler: removeBlock, limiter: "WRITE_LIMITER" },
 ];
 
 export default {

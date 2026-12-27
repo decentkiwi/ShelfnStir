@@ -14,7 +14,7 @@ Pick the ingredients on your shelf and Shelf&Stir shows which drinks you can mak
 - **60 ingredient pages**, one per bottle, juice, or mixer, listing every drink that uses it and what it is most often mixed with.
 - **Search and filters** by spirit, style, flavor, and effort. Search ignores case and accents.
 - **Bar Guide** covering which bottles to buy first and a glassware guide generated from the recipe data.
-- **Optional accounts** to sync favorites and your shelf across devices, plus anonymous star ratings and signed-in comments.
+- **Optional accounts** to sync favorites and your shelf across devices, plus anonymous star ratings and signed-in comments with reporting and blocking.
 - **Light and dark themes** that follow the device setting, with a manual switch.
 - **No tracking.** No analytics, ads, or third-party scripts. Fonts and images are self-hosted.
 
@@ -31,7 +31,7 @@ Postgres (Neon)  ──►  build.js  ──►  static HTML pages + data files 
 - **The front end is plain HTML, CSS, and JavaScript** with no framework and no bundler. Matching, search, and filter logic lives in `data/recipe-helpers.js`, which runs unchanged in the browser, in the Worker, and under the test runner.
 - **The API is a Cloudflare Worker** (`src/`) that talks to Neon over its HTTP driver. It serves recipes and handles accounts, favorites, shelves, ratings, and comments.
 
-> **Status:** the static site is live on GitHub Pages. The Worker API is complete and tested locally but not yet deployed, so accounts, ratings, and comments are inactive on the live site. The site detects this and runs in guest mode, keeping your shelf and favorites in the browser.
+> **Status:** the static site is live on GitHub Pages. The Worker API is complete and tested locally but not yet deployed, so accounts, ratings, and comments are inactive on the live site. On GitHub Pages the site runs in guest mode, keeping your shelf and favorites in the browser. GitHub asks that Pages sites not handle passwords, so once the Worker is deployed, set `fullSiteUrl` in `script.js` and Pages visitors get a link to sign in there.
 
 ## Project layout
 
@@ -54,13 +54,21 @@ Postgres (Neon)  ──►  build.js  ──►  static HTML pages + data files 
 
 ## Running it locally
 
-Requirements: Node.js 18 or newer, and a Postgres database (the project uses [Neon](https://neon.tech)).
+Requirements: Node.js 20 or newer.
 
 ```bash
 npm install
 ```
 
-Create `.env.local` with your database connection string:
+```bash
+npm run dev       # site and API at http://localhost:8787
+```
+
+`npm run dev` runs the real API code against a temporary in-process Postgres ([PGlite](https://pglite.dev)), so you can create accounts and post comments without a database or any configuration. Everything resets when it stops.
+
+### Working with the real database
+
+Recipe content is built from Postgres (the project uses [Neon](https://neon.tech)). Create `.env.local` with your database connection string:
 
 ```
 DATABASE_URL="postgresql://..."
@@ -75,7 +83,7 @@ npm run build     # regenerate recipe pages, data, and sitemap from Postgres
 npm test          # run the test suite
 ```
 
-The static site works from any file server. To run it together with the API, copy `.dev.vars.example` to `.dev.vars`, fill in the values, then:
+To run the API on Cloudflare's own local runtime, copy `.dev.vars.example` to `.dev.vars`, fill in the values, then:
 
 ```bash
 npm run stage
@@ -86,15 +94,29 @@ Current versions of Wrangler need Node.js 20 or newer.
 
 ## Tests
 
-`npm test` runs Node's built-in test runner with no extra dependencies, and GitHub Actions runs it on every push to `main` and on pull requests. The suite covers:
+`npm test` runs Node's built-in test runner, and GitHub Actions runs it on every push to `main` and on pull requests. The suite covers:
 
 - **Helpers** (`test/helpers.test.js`): ingredient scaling, oz to ml conversion, HTML escaping, derived flavor and effort tags, search, and filters.
 - **Matcher** (`test/matcher.test.js`): equivalents, cost ranking, sort order, presets, and next-buy suggestions.
+- **API** (`test/api.test.js`): the Worker end to end against an in-process Postgres: sign-up, sessions, password reset, favorites, ratings, comments, reporting, blocking, bans, and account deletion.
 - **Content integrity** (`test/data.test.js`): every recipe has a valid glass, notes, and ingredients that can actually be selected, and no shaken drink is labeled "no shaker".
+
+## Moderating comments
+
+Three different signed-in people reporting a comment hides it until it is reviewed. Review from the terminal:
+
+```bash
+npm run moderate                      # reported and hidden comments
+npm run moderate -- hide <comment>    # or: restore <comment>
+npm run moderate -- ban <user>        # or: unban <user>
+```
+
+There is no admin page on purpose: only someone with the database connection string can moderate.
 
 ## Security
 
 - Passwords are hashed with salted PBKDF2-SHA256 through Web Crypto. Sessions are signed JWTs in HttpOnly, SameSite cookies, and each request re-checks that the account still exists.
+- No email is sent, so forgotten passwords are reset with a one-time recovery code shown at sign-up. Only its hash is stored. Changing or resetting a password signs out every other session.
 - All SQL is parameterized. Request bodies are size-capped and validated, and write and sign-in endpoints are rate-limited per IP.
 - State-changing requests from other origins are rejected. Private API responses are marked `no-store`.
 - A strict Content Security Policy allows only same-origin scripts, styles, and images.

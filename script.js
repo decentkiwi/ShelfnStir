@@ -41,12 +41,18 @@ const favoriteRecipes = new Set();
 const recentRecipes = [];
 
 const apiBase = new URL("api/", scriptUrl).href;
+// GitHub Pages hosts only the static pages, and GitHub asks that Pages sites
+// not handle passwords. Set this to the address of the full site (the
+// Cloudflare deployment, ending in "/") once it is live, and Pages visitors
+// get a "Sign in" link that opens the same page there.
+const fullSiteUrl = "";
+const isStaticHost = location.hostname.endsWith(".github.io");
 const myRatingsKey = "shelf-and-stir-my-ratings";
 const voterKey = "shelf-and-stir-voter";
 let currentUser = null;
 let authDialog = null;
 let authMode = "login";
-let deleteAccountDialog = null;
+let accountDialog = null;
 let shelfSyncTimer = null;
 let fallbackVoterToken = "";
 
@@ -617,32 +623,31 @@ async function mergeLocalIntoServer() {
   }
 }
 
-function renderAccountControls() {
+function accountControl() {
   const nav = document.querySelector(".site-header nav");
-  if (!nav) return;
+  if (!nav) return null;
   let control = nav.querySelector(".account-control");
   if (!control) {
     control = document.createElement("span");
     control.className = "account-control";
     nav.append(control);
   }
+  return control;
+}
+
+function renderAccountControls() {
+  const control = accountControl();
+  if (!control) return;
   control.innerHTML = currentUser
-    ? `<span class="account-name">${escapeHtml(currentUser.displayName)}</span><button type="button" data-account-action="logout">Sign out</button><button type="button" class="account-delete-link" data-account-action="delete">Delete account</button>`
+    ? `<button type="button" class="account-name" data-account-action="account" aria-label="Account settings for ${escapeHtml(currentUser.displayName)}">${escapeHtml(currentUser.displayName)}</button>`
     : `<button type="button" data-account-action="login">Sign in</button>`;
 }
 
-function setAuthMode(mode) {
-  authMode = mode;
-  const signup = mode === "signup";
-  authDialog.querySelector("#auth-title").textContent = signup ? "Create an account" : "Sign in";
-  authDialog.querySelector(".auth-submit").textContent = signup ? "Create account" : "Sign in";
-  authDialog.querySelector(".auth-switch").textContent = signup ? "I already have an account" : "Create an account";
-  authDialog.querySelector(".auth-name-field").hidden = !signup;
-  authDialog.querySelectorAll(".auth-signup-only").forEach((el) => {
-    el.hidden = !signup;
-  });
-  authDialog.querySelector('input[name="password"]').autocomplete = signup ? "new-password" : "current-password";
-  authDialog.querySelector(".auth-error").textContent = "";
+function renderFullSiteLink() {
+  const control = fullSiteUrl ? accountControl() : null;
+  if (!control) return;
+  const page = location.pathname.split("/").slice(2).join("/");
+  control.innerHTML = `<a class="account-link" href="${escapeHtml(new URL(page, fullSiteUrl).href)}">Sign in</a>`;
 }
 
 // Legal pages sit at the site root; recipe pages are two levels deep.
@@ -650,43 +655,121 @@ function legalPath(page) {
   return location.pathname.includes("/recipes/") ? `../../${page}` : page;
 }
 
+// All account dialogs share one shell: a close button, and closing when the
+// backdrop is clicked.
+function createDialog(titleId, title, content) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "auth-dialog";
+  dialog.setAttribute("aria-labelledby", titleId);
+  dialog.innerHTML = `
+    <div class="auth-form">
+      <div class="dialog-head">
+        <h2 id="${titleId}">${title}</h2>
+        <button type="button" class="auth-close" aria-label="Close">&times;</button>
+      </div>
+      ${content}
+    </div>
+  `;
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.querySelector(".auth-close").addEventListener("click", () => dialog.close());
+  document.body.append(dialog);
+  return dialog;
+}
+
+// Sends a form to the API and shows any problem in its .auth-error line.
+// Returns the response data, or null if it failed.
+async function submitForm(form, path, method, payload) {
+  const errorEl = form.querySelector(".auth-error");
+  const submit = form.querySelector('button[type="submit"]');
+  errorEl.textContent = "";
+  submit.disabled = true;
+  try {
+    const result = await api(path, { method, body: JSON.stringify(payload) });
+    if (result.ok) return result.data;
+    errorEl.textContent = result.data.error || "Something went wrong. Please try again.";
+  } catch {
+    errorEl.textContent = "Could not reach the server. Please try again.";
+  } finally {
+    submit.disabled = false;
+  }
+  return null;
+}
+
+const authModes = {
+  login: {
+    title: "Sign in",
+    note: "Accounts are optional. Sign in to sync your favorites and shelf across devices and to leave comments.",
+    submit: "Sign in",
+    path: "auth/login",
+  },
+  signup: {
+    title: "Create an account",
+    note: "Sync your favorites and shelf across devices, and leave comments.",
+    submit: "Create account",
+    path: "auth/signup",
+  },
+  recover: {
+    title: "Reset your password",
+    note: "Enter the recovery code you saved when you created your account. We don't send email, so the code is the only way to reset a forgotten password.",
+    submit: "Set new password",
+    path: "auth/recover",
+  },
+};
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const config = authModes[mode];
+  authDialog.querySelector("#auth-title").textContent = config.title;
+  authDialog.querySelector(".auth-note").textContent = config.note;
+  authDialog.querySelector(".auth-submit").textContent = config.submit;
+  authDialog.querySelector(".auth-password-label").textContent = mode === "recover" ? "New password" : "Password";
+  authDialog.querySelectorAll("[data-modes]").forEach((el) => {
+    el.hidden = !el.dataset.modes.split(" ").includes(mode);
+  });
+  authDialog.querySelector('input[name="password"]').autocomplete = mode === "login" ? "current-password" : "new-password";
+  authDialog.querySelector(".auth-error").textContent = "";
+}
+
 function ensureAuthDialog() {
   if (authDialog) return authDialog;
-  authDialog = document.createElement("dialog");
-  authDialog.className = "auth-dialog";
-  authDialog.setAttribute("aria-labelledby", "auth-title");
-  authDialog.innerHTML = `
-    <form class="auth-form" novalidate>
-      <button type="button" class="auth-close" aria-label="Close">&times;</button>
-      <h2 id="auth-title">Sign in</h2>
-      <p class="auth-note">Accounts are optional. Sign in to sync your favorites and shelf across devices and to leave comments.</p>
-      <label class="auth-name-field" hidden>Display name
+  authDialog = createDialog(
+    "auth-title",
+    "Sign in",
+    `<p class="auth-note"></p>
+    <form class="auth-fields" novalidate>
+      <label data-modes="signup">Display name (shown with your comments)
         <input name="displayName" maxlength="40" autocomplete="nickname">
       </label>
       <label>Email
         <input name="email" type="email" autocomplete="email" autofocus>
       </label>
-      <label>Password
-        <input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password">
+      <label data-modes="recover">Recovery code
+        <input name="recoveryCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX">
       </label>
-      <p class="auth-hint auth-signup-only" hidden>Use at least 8 characters.</p>
-      <label class="auth-consent auth-signup-only" hidden>
+      <label><span class="auth-password-label">Password</span>
+        <input name="password" type="password" minlength="8" maxlength="128">
+      </label>
+      <p class="auth-hint" data-modes="signup recover">Use at least 8 characters.</p>
+      <label class="auth-consent" data-modes="signup">
         <input name="agree" type="checkbox">
         <span>I'm of legal drinking age (and at least 18), and I agree to the <a href="${legalPath("terms.html")}" target="_blank" rel="noopener">Terms of Use</a> and <a href="${legalPath("privacy.html")}" target="_blank" rel="noopener">Privacy Policy</a>.</span>
       </label>
       <p class="auth-error" role="alert"></p>
       <button type="submit" class="auth-submit">Sign in</button>
-      <button type="button" class="auth-switch">Create an account</button>
     </form>
-  `;
-  document.body.append(authDialog);
-
+    <div class="auth-links">
+      <button type="button" class="auth-switch" data-modes="login" data-auth-mode="signup">Create an account</button>
+      <button type="button" class="auth-switch" data-modes="login" data-auth-mode="recover">Forgot your password?</button>
+      <button type="button" class="auth-switch" data-modes="signup recover" data-auth-mode="login">Back to sign in</button>
+    </div>`,
+  );
   authDialog.addEventListener("click", (event) => {
-    if (event.target === authDialog) authDialog.close();
+    const link = event.target.closest("[data-auth-mode]");
+    if (link) setAuthMode(link.dataset.authMode);
   });
-  authDialog.querySelector(".auth-close").addEventListener("click", () => authDialog.close());
-  authDialog.querySelector(".auth-switch").addEventListener("click", () => setAuthMode(authMode === "login" ? "signup" : "login"));
-  authDialog.querySelector(".auth-form").addEventListener("submit", submitAuth);
+  authDialog.querySelector("form").addEventListener("submit", submitAuth);
   return authDialog;
 }
 
@@ -700,37 +783,84 @@ async function submitAuth(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const fields = new FormData(form);
-  const errorEl = form.querySelector(".auth-error");
-  const submit = form.querySelector(".auth-submit");
-  const signup = authMode === "signup";
-
-  const payload = { email: fields.get("email"), password: fields.get("password") };
-  if (signup) payload.displayName = fields.get("displayName");
-
-  errorEl.textContent = "";
-  if (signup && !fields.get("agree")) {
-    errorEl.textContent = "Please confirm your age and agree to the Terms and Privacy Policy to create an account.";
-    return;
+  const payload = { email: fields.get("email") };
+  if (authMode === "recover") {
+    payload.recoveryCode = fields.get("recoveryCode");
+    payload.newPassword = fields.get("password");
+  } else {
+    payload.password = fields.get("password");
   }
-  submit.disabled = true;
-  try {
-    const result = await api(signup ? "auth/signup" : "auth/login", { method: "POST", body: JSON.stringify(payload) });
-    if (!result.ok) {
-      errorEl.textContent = result.data.error || "Something went wrong. Please try again.";
+  if (authMode === "signup") {
+    payload.displayName = fields.get("displayName");
+    if (!fields.get("agree")) {
+      form.querySelector(".auth-error").textContent = "Please confirm your age and agree to the Terms and Privacy Policy to create an account.";
       return;
     }
-    currentUser = result.data;
-    form.reset();
-    authDialog.close();
-    renderAccountControls();
-    await mergeLocalIntoServer().catch(() => {});
-    refreshAfterAccountChange();
-    renderCommentForm();
-  } catch {
-    errorEl.textContent = "Could not reach the server. Please try again.";
-  } finally {
-    submit.disabled = false;
   }
+
+  const data = await submitForm(form, authModes[authMode].path, "POST", payload);
+  if (!data) return;
+  const { recoveryCode, ...user } = data;
+  currentUser = user;
+  form.reset();
+  authDialog.close();
+  renderAccountControls();
+  if (recoveryCode) showRecoveryCode(recoveryCode);
+  await mergeLocalIntoServer().catch(() => {});
+  refreshAfterAccountChange();
+  renderCommentForm();
+  refreshComments();
+}
+
+// The code is only ever available at this moment, so the dialog can't be
+// dismissed by accident: no close button, no backdrop click, no Escape.
+function showRecoveryCode(code) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "auth-dialog";
+  dialog.setAttribute("aria-labelledby", "recovery-title");
+  dialog.innerHTML = `
+    <div class="auth-form">
+      <h2 id="recovery-title">Save your recovery code</h2>
+      <p class="auth-note">If you forget your password, this code is the only way back into your account. We can't show it again. Keep it in a password manager or write it down.</p>
+      <output class="recovery-code">${escapeHtml(code)}</output>
+      <button type="button" class="auth-switch recovery-copy">Copy code</button>
+      <label class="auth-consent"><input type="checkbox"><span>I've saved my recovery code.</span></label>
+      <button type="button" class="auth-submit" disabled>Done</button>
+    </div>
+  `;
+  dialog.addEventListener("cancel", (event) => event.preventDefault());
+  dialog.querySelector(".recovery-copy").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    try {
+      await navigator.clipboard.writeText(code);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Select the code above to copy it";
+    }
+  });
+  const done = dialog.querySelector(".auth-submit");
+  dialog.querySelector("input").addEventListener("change", (event) => {
+    done.disabled = !event.target.checked;
+  });
+  done.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+// Back to guest mode. The next person on a shared browser shouldn't inherit
+// this account's data.
+function becomeGuest() {
+  currentUser = null;
+  favoriteRecipes.clear();
+  selectedIngredients.clear();
+  saveFavorites();
+  writeShelfLocal();
+  if (accountDialog) accountDialog.close();
+  renderAccountControls();
+  refreshAfterAccountChange();
+  renderCommentForm();
+  refreshComments();
 }
 
 async function signOut() {
@@ -739,99 +869,112 @@ async function signOut() {
   } catch {
     return;
   }
-  currentUser = null;
-  // The next person on a shared browser shouldn't inherit this account's data.
-  favoriteRecipes.clear();
-  selectedIngredients.clear();
-  saveFavorites();
-  writeShelfLocal();
-  renderAccountControls();
-  refreshAfterAccountChange();
-  renderCommentForm();
+  becomeGuest();
 }
 
-function ensureDeleteAccountDialog() {
-  if (deleteAccountDialog) return deleteAccountDialog;
-  deleteAccountDialog = document.createElement("dialog");
-  deleteAccountDialog.className = "auth-dialog";
-  deleteAccountDialog.setAttribute("aria-labelledby", "delete-account-title");
-  deleteAccountDialog.innerHTML = `
-    <form class="auth-form" novalidate>
-      <button type="button" class="auth-close" aria-label="Close">&times;</button>
-      <h2 id="delete-account-title">Delete account</h2>
-      <p class="auth-note">This permanently deletes your account, favorites, pantry shelf, and comments. This can't be undone.</p>
-      <label>Confirm your password
-        <input name="password" type="password" autocomplete="current-password">
-      </label>
-      <p class="auth-error" role="alert"></p>
-      <button type="submit" class="auth-submit delete-account-submit">Delete my account</button>
-      <div class="delete-confirm-row" hidden>
-        <p>Permanently delete your account? This can't be undone.</p>
-        <button type="button" class="delete-confirm-yes">Yes, delete permanently</button>
-        <button type="button" class="delete-confirm-cancel">Cancel</button>
-      </div>
-    </form>
-  `;
-  document.body.append(deleteAccountDialog);
-  deleteAccountDialog.addEventListener("click", (event) => {
-    if (event.target === deleteAccountDialog) deleteAccountDialog.close();
-  });
-  deleteAccountDialog.querySelector(".auth-close").addEventListener("click", () => deleteAccountDialog.close());
-  deleteAccountDialog.querySelector(".auth-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    if (!new FormData(form).get("password")) return;
-    form.querySelector(".delete-account-submit").hidden = true;
-    form.querySelector(".delete-confirm-row").hidden = false;
-  });
-  deleteAccountDialog.querySelector(".delete-confirm-cancel").addEventListener("click", () => {
-    deleteAccountDialog.querySelector(".delete-account-submit").hidden = false;
-    deleteAccountDialog.querySelector(".delete-confirm-row").hidden = true;
-  });
-  deleteAccountDialog.querySelector(".delete-confirm-yes").addEventListener("click", submitDeleteAccount);
-  return deleteAccountDialog;
-}
-
-async function submitDeleteAccount(event) {
-  const form = event.currentTarget.closest("form");
-  const password = new FormData(form).get("password");
-  const errorEl = form.querySelector(".auth-error");
-  const submit = event.currentTarget;
-
-  errorEl.textContent = "";
-  submit.disabled = true;
-  try {
-    const result = await api("me", { method: "DELETE", body: JSON.stringify({ password }) });
-    if (!result.ok) {
-      errorEl.textContent = result.data.error || "Something went wrong. Please try again.";
+const accountForms = {
+  async password(form, fields) {
+    const data = await submitForm(form, "me/password", "POST", {
+      currentPassword: fields.get("currentPassword"),
+      newPassword: fields.get("newPassword"),
+    });
+    if (!data) return;
+    form.reset();
+    form.querySelector(".auth-status").textContent = "Password changed. Other devices have been signed out.";
+  },
+  async recovery(form, fields) {
+    const data = await submitForm(form, "me/recovery-code", "POST", { password: fields.get("password") });
+    if (!data) return;
+    form.reset();
+    accountDialog.close();
+    showRecoveryCode(data.recoveryCode);
+  },
+  async delete(form, fields) {
+    if (!fields.get("confirm")) {
+      form.querySelector(".auth-error").textContent = "Tick the box to confirm.";
       return;
     }
-    form.reset();
-    deleteAccountDialog.close();
-    currentUser = null;
-    favoriteRecipes.clear();
-    selectedIngredients.clear();
-    saveFavorites();
-    writeShelfLocal();
-    renderAccountControls();
-    refreshAfterAccountChange();
-    renderCommentForm();
+    const data = await submitForm(form, "me", "DELETE", { password: fields.get("password") });
+    if (data) becomeGuest();
+  },
+};
+
+function openAccountDialog() {
+  if (accountDialog) accountDialog.remove();
+  accountDialog = createDialog(
+    "account-title",
+    escapeHtml(currentUser.displayName),
+    `<p class="auth-note">${escapeHtml(currentUser.email)}</p>
+    <details class="account-section">
+      <summary>Change password</summary>
+      <form class="auth-fields" data-account-form="password" novalidate>
+        <label>Current password <input name="currentPassword" type="password" autocomplete="current-password"></label>
+        <label>New password <input name="newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
+        <p class="auth-error" role="alert"></p>
+        <p class="auth-status" role="status"></p>
+        <button type="submit" class="auth-submit">Change password</button>
+      </form>
+    </details>
+    <details class="account-section">
+      <summary>Get a new recovery code</summary>
+      <form class="auth-fields" data-account-form="recovery" novalidate>
+        <p class="auth-note">Your old code stops working.</p>
+        <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+        <p class="auth-error" role="alert"></p>
+        <button type="submit" class="auth-submit">Get new code</button>
+      </form>
+    </details>
+    <details class="account-section" id="blocked-section">
+      <summary>Blocked people</summary>
+      <ul class="blocked-list"></ul>
+    </details>
+    <details class="account-section">
+      <summary>Delete account</summary>
+      <form class="auth-fields" data-account-form="delete" novalidate>
+        <p class="auth-note">This permanently deletes your account, favorites, shelf, and comments. It can't be undone.</p>
+        <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+        <label class="auth-consent"><input name="confirm" type="checkbox"><span>Permanently delete my account.</span></label>
+        <p class="auth-error" role="alert"></p>
+        <button type="submit" class="auth-submit danger">Delete my account</button>
+      </form>
+    </details>
+    <button type="button" class="auth-submit" data-account-action="logout">Sign out</button>`,
+  );
+  accountDialog.addEventListener("submit", (event) => {
+    event.preventDefault();
+    accountForms[event.target.dataset.accountForm](event.target, new FormData(event.target));
+  });
+  accountDialog.querySelector("#blocked-section").addEventListener("toggle", (event) => {
+    if (event.target.open) refreshBlocked();
+  });
+  accountDialog.showModal();
+}
+
+async function refreshBlocked() {
+  const list = accountDialog.querySelector(".blocked-list");
+  try {
+    const { data } = await api("blocks");
+    list.innerHTML = data.blocks.length
+      ? data.blocks.map((block) => `<li>${escapeHtml(block.displayName)} <button type="button" class="auth-switch" data-unblock="${block.id}">Unblock</button></li>`).join("")
+      : "<li>You haven't blocked anyone.</li>";
   } catch {
-    errorEl.textContent = "Could not reach the server. Please try again.";
-  } finally {
-    submit.disabled = false;
+    list.innerHTML = "<li>Could not load your blocked list.</li>";
   }
 }
 
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
+  const unblock = event.target.closest("[data-unblock]");
+  if (unblock) {
+    await api(`blocks/${unblock.dataset.unblock}`, { method: "DELETE" }).catch(() => {});
+    refreshBlocked();
+    refreshComments();
+    return;
+  }
   const action = event.target.closest("[data-account-action]");
   if (!action) return;
   if (action.dataset.accountAction === "login") openAuthDialog("login");
   if (action.dataset.accountAction === "logout") signOut();
-  if (action.dataset.accountAction === "delete") {
-    ensureDeleteAccountDialog();
-    deleteAccountDialog.showModal();
-  }
+  if (action.dataset.accountAction === "account") openAccountDialog();
 });
 
 function randomToken() {
@@ -925,9 +1068,63 @@ function commentHtml(comment) {
         <time datetime="${escapeHtml(comment.createdAt)}">${escapeHtml(date)}</time>
       </div>
       <p>${escapeHtml(comment.body)}</p>
+      ${commentActionsHtml(comment)}
     </li>
   `;
 }
+
+function commentActionsHtml(comment) {
+  if (!currentUser) return "";
+  if (comment.mine) {
+    return `<div class="comment-actions"><button type="button" data-comment-delete="${comment.id}">Delete</button></div>`;
+  }
+  return `
+    <details class="comment-actions">
+      <summary>Report or block</summary>
+      <form class="report-form" data-comment-report="${comment.id}">
+        <label>Reason
+          <select name="reason">
+            <option value="spam">Spam or advertising</option>
+            <option value="abuse">Abusive or hateful</option>
+            <option value="unsafe">Encourages unsafe drinking</option>
+            <option value="personal-info">Shares personal information</option>
+            <option value="other">Something else</option>
+          </select>
+        </label>
+        <button type="submit">Report comment</button>
+        <button type="button" data-comment-block="${comment.id}">Block ${escapeHtml(comment.displayName)}</button>
+      </form>
+      <p class="comment-status" role="status"></p>
+    </details>
+  `;
+}
+
+document.addEventListener("click", async (event) => {
+  const remove = event.target.closest("[data-comment-delete]");
+  const block = event.target.closest("[data-comment-block]");
+  if (!remove && !block) return;
+  const request = remove
+    ? api(`comments/${remove.dataset.commentDelete}`, { method: "DELETE" })
+    : api(`comments/${block.dataset.commentBlock}/block`, { method: "POST" });
+  await request.catch(() => {});
+  refreshComments();
+});
+
+document.addEventListener("submit", async (event) => {
+  const form = event.target.closest("[data-comment-report]");
+  if (!form) return;
+  event.preventDefault();
+  const status = form.parentElement.querySelector(".comment-status");
+  try {
+    const result = await api(`comments/${form.dataset.commentReport}/report`, {
+      method: "POST",
+      body: JSON.stringify({ reason: new FormData(form).get("reason") }),
+    });
+    status.textContent = result.ok ? "Thanks. We'll review this comment." : result.data.error;
+  } catch {
+    status.textContent = "Could not reach the server. Please try again.";
+  }
+});
 
 function renderCommentForm() {
   const slot = document.querySelector("#comment-form-slot");
@@ -976,9 +1173,7 @@ document.addEventListener("submit", async (event) => {
       body: JSON.stringify({ body: textarea.value }),
     });
     if (result.status === 401) {
-      currentUser = null;
-      renderAccountControls();
-      renderCommentForm();
+      becomeGuest();
       return;
     }
     if (!result.ok) {
@@ -1007,6 +1202,10 @@ function initCommunity() {
 }
 
 async function initAccount() {
+  if (isStaticHost) {
+    renderFullSiteLink();
+    return;
+  }
   try {
     const me = await api("me");
     currentUser = me.ok ? me.data : null;

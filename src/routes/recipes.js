@@ -1,7 +1,10 @@
 import { db } from "../db.js";
 import { json, jsonError, PUBLIC_CACHE } from "../respond.js";
-import { buildRecipes } from "../../data/recipe-helpers.js";
-import { glassByKey } from "../../data/glassware.js";
+import recipeHelpers from "../../data/recipe-helpers.js";
+import glassware from "../../data/glassware.js";
+
+const { buildRecipes } = recipeHelpers;
+const { glassByKey } = glassware;
 
 // Same shape as db/fetch-recipes.js, but that one runs at build time with
 // the `pg` client; this runs on the Worker with Neon's HTTP driver, so the

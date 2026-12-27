@@ -46,6 +46,27 @@ export async function verifyPassword(password, stored) {
   return timingSafeEqual(toHex(new Uint8Array(derivedBits)), hashHex);
 }
 
+// Recovery codes are 100 random bits, so a plain SHA-256 is enough to store
+// them: unlike a password, there is nothing to guess. The alphabet leaves out
+// I, L, O and U, which are easy to misread when copied by hand.
+const RECOVERY_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+export function createRecoveryCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  const letters = [...bytes].map((b) => RECOVERY_ALPHABET[b % 32]).join("");
+  return letters.match(/.{5}/g).join("-");
+}
+
+export async function hashRecoveryCode(code) {
+  const normalized = String(code).toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
+  return toHex(new Uint8Array(digest));
+}
+
+export async function verifyRecoveryCode(code, storedHash) {
+  return Boolean(storedHash) && timingSafeEqual(await hashRecoveryCode(code), storedHash);
+}
+
 // Refuse to run with a missing or weak signing secret instead of silently
 // signing sessions with an empty key.
 function jwtSecretKey(env) {
@@ -56,7 +77,7 @@ function jwtSecretKey(env) {
 }
 
 export async function issueSessionToken(env, user) {
-  return new SignJWT({ email: user.email, displayName: user.display_name })
+  return new SignJWT({ sv: user.session_version })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(String(user.id))
     .setIssuedAt()
@@ -86,23 +107,26 @@ function readCookie(request, name) {
   return match ? match[1] : null;
 }
 
-// Verifies the JWT AND that the account still exists. JWTs are stateless, so
-// signature+expiry alone would keep authenticating a deleted account for the
-// rest of the token's 30-day life -- this extra lookup is what makes account
-// deletion actually take effect immediately, not just clear one cookie.
+// Verifies the JWT AND that the account can still use it. JWTs are stateless,
+// so signature+expiry alone would keep authenticating a deleted or banned
+// account, or a session from before a password change, for the rest of the
+// token's 30-day life. This lookup makes all three take effect immediately.
 export async function getSessionUser(request, env) {
   const token = readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const key = jwtSecretKey(env);
   let userId;
+  let sessionVersion;
   try {
     const { payload } = await jwtVerify(token, key, { algorithms: ["HS256"] });
     userId = Number(payload.sub);
+    sessionVersion = Number(payload.sv ?? 0);
   } catch {
     return null;
   }
   const sql = db(env);
-  const [user] = await sql`select id, email, display_name from users where id = ${userId}`;
+  const [user] = await sql`select id, email, display_name from users
+    where id = ${userId} and session_version = ${sessionVersion} and banned_at is null`;
   if (!user) return null;
   return { id: Number(user.id), email: user.email, displayName: user.display_name };
 }

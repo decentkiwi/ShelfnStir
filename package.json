@@ -4,14 +4,22 @@
   "version": "1.0.0",
   "description": "Shelf&Stir cocktail recipe site: static build + Postgres-backed API",
   "scripts": {
-    "test": "node --test test/",
-    "migrate": "node db/migrate.js",
+    "dev": "node scripts/dev.js",
+    "test": "node --test test/*.test.js",
     "build": "node build.js",
+    "migrate": "node db/migrate.js",
+    "moderate": "node db/moderate.js",
     "stage": "node scripts/stage.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
     "jose": "^6.2.12",
     "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

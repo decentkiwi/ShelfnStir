@@ -1,7 +1,7 @@
 -- Shelf&Stir schema.
 -- Recipes stay the build-time source of truth for static page generation;
 -- users/favorites/shelves/ratings/comments are read and written at runtime
--- by the Cloudflare Pages Functions API.
+-- by the Cloudflare Worker API (src/).
 
 create table if not exists recipes (
   id text primary key,              -- slug, e.g. 'margarita'
@@ -67,6 +67,13 @@ create table if not exists users (
   created_at timestamptz not null default now()
 );
 
+-- Bumped when the password changes, which signs out every other session.
+alter table users add column if not exists session_version integer not null default 0;
+-- SHA-256 of the one-time recovery code shown at sign-up. It is the only way
+-- back into an account with a forgotten password, since no email is sent.
+alter table users add column if not exists recovery_hash text;
+alter table users add column if not exists banned_at timestamptz;
+
 create table if not exists favorites (
   user_id bigint not null references users(id) on delete cascade,
   recipe_id text not null references recipes(id) on delete cascade,
@@ -101,3 +108,21 @@ create table if not exists comments (
 );
 
 create index if not exists comments_recipe_id_idx on comments(recipe_id);
+
+-- Moderation. A hidden comment stays in the table so it can be restored.
+alter table comments add column if not exists hidden_at timestamptz;
+
+create table if not exists comment_reports (
+  comment_id bigint not null references comments(id) on delete cascade,
+  user_id bigint not null references users(id) on delete cascade,
+  reason text not null,
+  created_at timestamptz not null default now(),
+  primary key (comment_id, user_id)
+);
+
+create table if not exists user_blocks (
+  blocker_id bigint not null references users(id) on delete cascade,
+  blocked_id bigint not null references users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_id, blocked_id)
+);

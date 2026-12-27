@@ -15,7 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-      # The suite has no dependencies and reads only committed files, so
-      # there is no install step and no database or secrets are needed.
+          node-version: 22
+          cache: npm
+      # The API tests use an in-process Postgres, so no database or secrets
+      # are needed.
+      - run: npm ci
       - run: npm test

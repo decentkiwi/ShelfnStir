@@ -1324,27 +1324,8 @@ h3 {
   align-items: center;
 }
 
-.account-name {
-  color: var(--ink);
-  font-size: 0.9rem;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.account-delete-link {
-  min-height: auto;
-  padding: 0;
-  color: var(--muted);
-  background: none;
-  border: 0;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-decoration: underline;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.account-control button {
+.account-control button,
+.account-link {
   min-height: 34px;
   padding: 0 14px;
   color: var(--chalk);
@@ -1452,43 +1433,6 @@ h3 {
   border: 0;
   cursor: pointer;
   font-weight: 800;
-  text-decoration: underline;
-}
-
-.delete-confirm-row {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  background: rgba(141, 38, 56, 0.08);
-  border: 1px solid rgba(141, 38, 56, 0.22);
-  border-radius: 8px;
-}
-
-.delete-confirm-row p {
-  margin: 0;
-  color: var(--ink);
-  font-size: 0.88rem;
-  font-weight: 700;
-}
-
-.delete-confirm-yes {
-  min-height: 44px;
-  padding: 0 18px;
-  color: var(--chalk);
-  background: var(--oxblood);
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  font-weight: 850;
-}
-
-.delete-confirm-cancel {
-  padding: 0;
-  color: var(--muted);
-  background: none;
-  border: 0;
-  cursor: pointer;
-  font-weight: 700;
   text-decoration: underline;
 }
 
@@ -2139,7 +2083,7 @@ li {
   font-size: 0.8rem;
 }
 
-.auth-consent {
+.auth-form .auth-consent {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -2148,7 +2092,8 @@ li {
   line-height: 1.45;
 }
 
-.auth-consent input {
+.auth-form .auth-consent input {
+  min-height: 0;
   flex: none;
   width: 18px;
   height: 18px;
@@ -2381,4 +2326,141 @@ li {
 
 .theme-toggle:hover {
   border-color: var(--ink);
+}
+
+/* Account dialogs and comment moderation */
+
+.account-control .account-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.dialog-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.dialog-head h2 {
+  min-width: 0;
+}
+
+.dialog-head .auth-close {
+  flex: none;
+}
+
+.auth-fields {
+  display: grid;
+  gap: 14px;
+}
+
+.auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+
+.auth-status {
+  margin: 0;
+  color: var(--good-text);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.auth-error:empty,
+.auth-status:empty,
+.comment-status:empty {
+  display: none;
+}
+
+.auth-submit.danger {
+  background: var(--oxblood);
+}
+
+.recovery-code {
+  padding: 16px 12px;
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 8px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 1.08rem;
+  font-weight: 700;
+  text-align: center;
+  user-select: all;
+}
+
+.account-section {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.account-section summary,
+.comment-actions summary {
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.account-section[open] summary {
+  margin-bottom: 14px;
+}
+
+.blocked-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.blocked-list li {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.comment-actions {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.comment-actions button {
+  padding: 0;
+  color: var(--oxblood-text);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-weight: 800;
+  text-decoration: underline;
+}
+
+.report-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.report-form select {
+  margin-left: 6px;
+  min-height: 34px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.comment p.comment-status {
+  color: var(--good-text);
+  font-weight: 700;
 }

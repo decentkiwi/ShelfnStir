@@ -18,7 +18,7 @@ const ROOT = __dirname;
 const BASE_URL = "https://decentkiwi.github.io/ShelfnStir/";
 const BUILD_DATE = new Date().toISOString().slice(0, 10);
 
-const VERSION = "20261113";
+const VERSION = "20261227";
 
 let recipes;
 let ingredientGroupsData = [];
